@@ -403,7 +403,9 @@ Uso:        Almacena los PDFs finales de informes.
 6.9 Google Sheets (índice de búsqueda)
 --------------------------------------
 Planilla:   1Zxn38DFlpGBlIKSsh_94ZfdnWHC5D3j9y9eiOTGwCxU
-Hoja:       "Hoja 1"
+Ubicación:  Informes MYVETE / Registro de informes
+            (subcarpeta id 1cYQoX7_BkvsiGCWiMCUMa-iddia8QtC9, desde 27/12/2026)
+Hoja:       "Hoja 1" (gid 0; n8n la referencia por gid)
 Columnas:   fecha | paciente | tutor | veterinario_derivante |
             nombre_pdf | link_pdf | estado_persistencia | observaciones
 
