@@ -287,9 +287,8 @@
       <!-- 17. [RESERVADO] Trazado de ECG — no implementado todavía. -->
       <p class="placeholder-reservado">Reservado: imágenes de eco/Doppler y trazado de ECG (próximos sprints).</p>
 
-      <!-- Datos Ecocardiográficos + Electrocardiograma — bloque ÚNICO de
-           estudios complementarios (unificado el 2026-09-08: absorbió el viejo
-           "Apéndice Métrico", que se eliminó). Colapsado por defecto: la mayoría
+      <!-- Datos Ecocardiográficos (el electro tiene su propio bloque, #bloque-ekg,
+           desde el 2026-12-28). Colapsado por defecto: la mayoría
            de las consultas no trae estudio de imagen. Nunca se precarga por
            perfiles clínicos — los campos empiezan vacíos.
 
@@ -297,9 +296,6 @@
            `eco-<nombre_de_columna>` de la tabla Supabase `datos_ecocardiografia`
            (una fila por atención, PK atencion_id resuelto en n8n a partir de la
            atención recién creada; ver app.js Sección 8 y n8n/README.md).
-           Electrocardiografía: ids `eco-ekg_*`; NO tienen columna en esa tabla,
-           así que viajan aparte en `payload.bloque_ekg` (leerBloqueEKG), que n8n
-           ignora por ahora — igual que hacía con el difunto `bloque_metrico`.
 
            Flujo (decidido 2026-09-08, ampliado ese mismo día):
            1) elegir el PDF → la extracción arranca sola (8.7f: ya no hay
@@ -309,11 +305,11 @@
               Devereux; índice de masa VI; MVCF; EPR);
            2) los campos SIN valor se ocultan solos para dejar la UI limpia;
               los visibles se corrigen con solo pararse adentro (8.7e: ya no
-              hay que habilitarlos). "Mostrar campos vacíos" muestra todos (eco
-              y EKG) para cargarlos a mano, y "Ocultar campos vacíos" vuelve a
+              hay que habilitarlos). "Mostrar campos vacíos" muestra todos
+              para cargarlos a mano, y "Ocultar campos vacíos" vuelve a
               esconder los que quedaron sin valor;
            3) al enviar, app.js arma `datos_ecocardiografia` con todas las columnas de COLUMNAS_DATOS_ECO
-              (null las vacías o sin campo) y `bloque_ekg` con los 4 campos EKG.
+              (null las vacías o sin campo).
               `eco-epr` y `eco-tiempo_eyectivo` tienen columna propia desde el
               2026-09-13 y viajan igual que el resto.
            Unidades (la tabla es `numeric` sin unidad): lineales en mm (8.7d,
@@ -321,7 +317,7 @@
            velocidades en cm/s, tiempos en ms — misma convención que el
            extractor de app.js, que convierte por dentro para calcular. -->
       <details id="bloque-ecocardiografia" class="bloque-metrico">
-        <summary>Estudios complementarios (Ecocardiograma / Electro)</summary>
+        <summary>Ecocardiograma</summary>
 
         <div class="eco-pdf-carga">
           <input type="file" id="eco-pdf-input" accept=".pdf" />
@@ -570,34 +566,61 @@
           </label>
         </fieldset>
 
-        <!-- Electrocardiograma — mismos ids `eco-ekg_*` para que "Mostrar campos
-             vacíos" y el autollenado los alcancen, pero NO son columnas de
-             datos_ecocardiografia: app.js los separa a payload.bloque_ekg. -->
-        <fieldset class="grid-metricas">
-          <legend>Electrocardiograma</legend>
-          <label class="campo-label">
-            FC electro (lpm)
-            <input type="number" id="eco-ekg_fc" class="input-control campo-eco" />
-          </label>
-          <label class="campo-label">
-            Ritmo
-            <input type="text" id="eco-ekg_ritmo" class="input-control campo-eco" />
-          </label>
-          <label class="campo-label">
-            Eje eléctrico (°)
-            <input type="number" id="eco-ekg_eje" class="input-control campo-eco" />
-          </label>
-          <label class="campo-label">
-            Duración P (ms)
-            <input type="number" id="eco-ekg_p_ms" class="input-control campo-eco" />
-          </label>
-        </fieldset>
-
         <label class="campo-label campo-ancho">
           Observaciones del estudio
           <textarea id="eco-observaciones" class="textarea-control campo-eco" rows="3"></textarea>
         </label>
       </details>
+
+      <!-- Electrocardiograma (2026-12-28, app.js Sección 8.bis). Cada PDF crea una
+           tarjeta desde #plantilla-ekg; viajan en payload.datos_ekg con los
+           nombres de columna de la tabla Supabase `datos_ekg`. -->
+      <details id="bloque-ekg" class="bloque-metrico">
+        <summary>Electrocardiograma</summary>
+        <div class="eco-pdf-carga">
+          <input type="file" id="ekg-pdf-input" accept=".pdf" multiple aria-label="PDF del electrocardiograma" />
+          <pre id="ekg-pdf-log" class="eco-pdf-log" role="status" hidden></pre>
+        </div>
+        <div id="ekg-estudios"></div>
+      </details>
+
+      <template id="plantilla-ekg">
+        <section class="ekg-estudio">
+          <div class="ekg-encabezado">
+            <strong class="ekg-archivo"></strong>
+            <label><input type="radio" name="ekg-principal" class="ekg-principal" /> Estudio principal</label>
+            <button type="button" class="btn btn-secundario ekg-quitar">Quitar</button>
+          </div>
+          <p class="ekg-identificacion"></p>
+          <p class="campo-aviso ekg-aviso-paciente" hidden></p>
+          <div class="ekg-textos"></div>
+          <fieldset class="grid-metricas ekg-medidas">
+            <legend>Medidas</legend>
+          </fieldset>
+        </section>
+      </template>
+
+      <template id="plantilla-ekg-texto">
+        <div class="ekg-campo-texto">
+          <div class="ekg-encabezado">
+            <span class="ekg-texto-titulo"></span>
+            <button type="button" class="btn btn-secundario ekg-editar" title="Editar" aria-label="Editar">✏️</button>
+          </div>
+          <textarea class="textarea-control ekg-texto" rows="3" readonly></textarea>
+          <div class="ekg-editor" hidden>
+            <div class="campo-con-dictado">
+              <textarea class="textarea-control ekg-editor-texto" rows="3" placeholder="Escribí o dictá el texto" aria-label="Texto nuevo"></textarea>
+              <button type="button" class="btn btn-secundario btn-dictado">🎙️ Dictar</button>
+            </div>
+            <div class="ekg-acciones">
+              <button type="button" class="btn btn-secundario ekg-reemplazar">Reemplazar</button>
+              <button type="button" class="btn btn-secundario ekg-agregar">Agregar al final</button>
+              <button type="button" class="btn btn-secundario ekg-traer">Traer texto actual para corregirlo</button>
+              <button type="button" class="btn btn-secundario ekg-cancelar">Cancelar</button>
+            </div>
+          </div>
+        </div>
+      </template>
 
       <!-- Ecografía pulmonar (8.7b, CRITERIOS §5). Cerrada y vacía por defecto:
            se activa al abrir el bloque (8.7f: sin casilla "Activar").
