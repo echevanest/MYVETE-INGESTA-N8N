@@ -87,6 +87,9 @@ Para una consulta de verificación, el mismo comando con
   `20261007_medicacion_notnull.sql` y `20261007_patrones_origen.sql` el
   2026-10-07, y `20261008_patologia_origen.sql` y
   `20261008_patologia_array.sql` el 2026-10-08.
+- **Excepción del 2026-12-28** (autorizada por Marcelo): `20261228_datos_ekg.sql` y
+  `20261228_datos_ekg_qtc_ms.sql` se aplicaron por el conector MCP, porque el
+  token no estaba cargado en la PC. La regla general no cambia.
 - Sin `read_only`, la consulta corre con un rol con permisos amplios: un
   `drop` o un `delete` sin `where` se ejecutan sin preguntar.
 - Esta vía **no registra la migración** en el historial de migraciones de

@@ -613,3 +613,98 @@ create policy "profesionales_select_anon"
   for select
   to anon
   using (activo = true);
+
+-- ---------------------------------------------------------------------------
+-- datos_ekg y datos_ekg_imagenes (2026-12-28)
+-- supabase/migrations/20261228_datos_ekg.sql y 20261228_datos_ekg_qtc_ms.sql. RLS habilitado, sin políticas.
+-- ---------------------------------------------------------------------------
+CREATE TABLE public.datos_ekg (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  atencion_id uuid NOT NULL REFERENCES public.atenciones_cardiologia(id) ON DELETE CASCADE,
+  profesional_id uuid NOT NULL REFERENCES public.profesionales(id) ON DELETE RESTRICT,
+  principal boolean NOT NULL DEFAULT true,
+
+  -- Texto del informe
+  diagnostico text,
+  comentario text,
+
+  -- Origen
+  fecha_estudio date,
+  hora_estudio time,
+  codigo_referencia text,
+  formato text,
+  archivo_original text,
+
+  -- Identificación tal como figura en el PDF
+  pdf_nombre text,
+  pdf_tutor text,
+  pdf_especie text,
+  pdf_raza text,
+  pdf_sexo text,
+  pdf_edad text,
+  pdf_peso_kg numeric,
+
+  -- Frecuencia (lpm)
+  fc_promedio numeric,
+  fc_minima numeric,
+  fc_maxima numeric,
+
+  -- Tiempos (ms)
+  p_ms numeric,
+  pr_ms numeric,
+  qrs_ms numeric,
+  qt_ms numeric,
+
+  -- Amplitudes (mV), con signo
+  p_mv numeric,
+  q_mv numeric,
+  r_mv numeric,
+  s_mv numeric,
+  t_mv numeric,
+  st_mv numeric,
+
+  -- Ejes (grados), con signo
+  eje_qrs numeric,
+  eje_p numeric,
+
+  created_at timestamptz NOT NULL DEFAULT now(),
+  qtc_ms numeric,
+
+  CONSTRAINT datos_ekg_id_atencion_unique UNIQUE (id, atencion_id)
+);
+
+CREATE INDEX idx_datos_ekg_atencion ON public.datos_ekg (atencion_id);
+CREATE UNIQUE INDEX datos_ekg_un_principal_por_atencion
+  ON public.datos_ekg (atencion_id) WHERE principal;
+
+COMMENT ON COLUMN public.datos_ekg.principal IS
+  'Estudio elegido por el profesional; las medidas corresponden solo a este. Máximo uno por atención.';
+COMMENT ON COLUMN public.datos_ekg.profesional_id IS
+  'Firmante: profesional identificado en el SPA. No se extrae del PDF.';
+COMMENT ON COLUMN public.datos_ekg.pr_ms IS 'Intervalo PR o PQ, según lo nombre el PDF.';
+COMMENT ON COLUMN public.datos_ekg.qt_ms IS 'QT sin corregir. El QTc va en qtc_ms.';
+COMMENT ON COLUMN public.datos_ekg.qtc_ms IS 'QT corregido (QTc), solo cuando el PDF lo trae.';
+
+ALTER TABLE public.datos_ekg ENABLE ROW LEVEL SECURITY;
+
+CREATE TABLE public.datos_ekg_imagenes (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  atencion_id uuid NOT NULL REFERENCES public.atenciones_cardiologia(id) ON DELETE CASCADE,
+  ekg_id uuid,
+  archivo text NOT NULL,
+  orden integer NOT NULL DEFAULT 0,
+  created_at timestamptz NOT NULL DEFAULT now(),
+
+  -- La imagen y el estudio tienen que ser de la misma atención.
+  CONSTRAINT datos_ekg_imagenes_ekg_fkey FOREIGN KEY (ekg_id, atencion_id)
+    REFERENCES public.datos_ekg (id, atencion_id) ON DELETE SET NULL (ekg_id)
+);
+
+CREATE INDEX idx_datos_ekg_imagenes_atencion ON public.datos_ekg_imagenes (atencion_id, orden);
+
+COMMENT ON COLUMN public.datos_ekg_imagenes.ekg_id IS
+  'Estudio al que pertenece la imagen; NULL si no se asoció a ninguno.';
+COMMENT ON COLUMN public.datos_ekg_imagenes.archivo IS
+  'Ruta del archivo. Almacenamiento pendiente de decisión.';
+
+ALTER TABLE public.datos_ekg_imagenes ENABLE ROW LEVEL SECURITY;
