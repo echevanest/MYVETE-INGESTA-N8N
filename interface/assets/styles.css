@@ -592,6 +592,12 @@ select.campo-frecuencia:focus {
   background: #f4f6f8;
 }
 
+.ekg-casilla {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 .ekg-editor {
   margin-top: 0.4rem;
 }

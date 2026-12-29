@@ -616,7 +616,8 @@ create policy "profesionales_select_anon"
 
 -- ---------------------------------------------------------------------------
 -- datos_ekg y datos_ekg_imagenes (2026-12-28)
--- supabase/migrations/20261228_datos_ekg.sql y 20261228_datos_ekg_qtc_ms.sql. RLS habilitado, sin políticas.
+-- supabase/migrations/20261228_datos_ekg.sql, 20261228_datos_ekg_qtc_ms.sql,
+-- 20261228_datos_ekg_carga_manual.sql y 20261229_datos_ekg_biomedic.sql. RLS habilitado, sin políticas.
 -- ---------------------------------------------------------------------------
 CREATE TABLE public.datos_ekg (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -670,6 +671,24 @@ CREATE TABLE public.datos_ekg (
   created_at timestamptz NOT NULL DEFAULT now(),
   qtc_ms numeric,
 
+  -- Formulario clásico (carga manual, o completado a mano sobre un PDF)
+  posicion text,
+  velocidad_mm_s numeric,
+  ritmo_base text,
+  disrritmias text,
+  desnivel_st boolean,
+  slurring boolean,
+  defecto_conduccion_iv boolean,
+  eem text,
+  atriograma text,
+  ventriculograma text,
+
+  -- Amplitud total del QRS y medidas de Biomedic
+  qrs_amp_mv numeric,
+  t_ms numeric,
+  tpf_ms numeric,
+  rr_ms numeric,
+
   CONSTRAINT datos_ekg_id_atencion_unique UNIQUE (id, atencion_id)
 );
 
@@ -684,6 +703,21 @@ COMMENT ON COLUMN public.datos_ekg.profesional_id IS
 COMMENT ON COLUMN public.datos_ekg.pr_ms IS 'Intervalo PR o PQ, según lo nombre el PDF.';
 COMMENT ON COLUMN public.datos_ekg.qt_ms IS 'QT sin corregir. El QTc va en qtc_ms.';
 COMMENT ON COLUMN public.datos_ekg.qtc_ms IS 'QT corregido (QTc), solo cuando el PDF lo trae.';
+COMMENT ON COLUMN public.datos_ekg.velocidad_mm_s IS 'Velocidad de corrido del papel, en mm/seg.';
+COMMENT ON COLUMN public.datos_ekg.disrritmias IS 'Disrritmias y/o trastornos de la conducción.';
+COMMENT ON COLUMN public.datos_ekg.desnivel_st IS
+  'Casilla del profesional: true = presente; NULL = sin marcar (no equivale a ausente). La medida en mV va en st_mv.';
+COMMENT ON COLUMN public.datos_ekg.slurring IS 'true = presente; NULL = sin marcar.';
+COMMENT ON COLUMN public.datos_ekg.defecto_conduccion_iv IS
+  'Defecto de conducción intraventricular: true = presente; NULL = sin marcar.';
+COMMENT ON COLUMN public.datos_ekg.eem IS 'Eje eléctrico medio: Conservado / Izquierdo / Derecho.';
+COMMENT ON COLUMN public.datos_ekg.r_mv IS 'Solo la onda R. La amplitud total del QRS va en qrs_amp_mv.';
+COMMENT ON COLUMN public.datos_ekg.qrs_amp_mv IS
+  'Amplitud total del QRS, pico a pico: "Amp QRS" de Biomedic y de la carga manual.';
+COMMENT ON COLUMN public.datos_ekg.t_ms IS 'Duración de la onda T.';
+COMMENT ON COLUMN public.datos_ekg.tpf_ms IS '"Int TPf" de Biomedic, con su nombre técnico.';
+COMMENT ON COLUMN public.datos_ekg.rr_ms IS
+  '"Int RR" de Biomedic. Sirve para calcular la FC si el PDF no la trae; no se muestra en el informe.';
 
 ALTER TABLE public.datos_ekg ENABLE ROW LEVEL SECURITY;
 

@@ -11,8 +11,12 @@ const inicio = fuente.indexOf('// >>> PARSER-EKG-PURO');
 const fin = fuente.indexOf('// <<< PARSER-EKG-PURO');
 assert.ok(inicio !== -1 && fin > inicio, 'marcadores PARSER-EKG-PURO en app.js');
 const contexto = vm.createContext({});
-vm.runInContext(fuente.slice(inicio, fin), contexto);
-const { extraerDatosEKG, ekgNumero, ekgFechaHora } = contexto;
+// El lector usa normalizarEspecie, que vive en su propio bloque.
+const inicioEspecie = fuente.indexOf('// >>> ESPECIE-PURO');
+const finEspecie = fuente.indexOf('// <<< ESPECIE-PURO');
+assert.ok(inicioEspecie !== -1 && finEspecie > inicioEspecie, 'marcadores ESPECIE-PURO en app.js');
+vm.runInContext(fuente.slice(inicioEspecie, finEspecie) + fuente.slice(inicio, fin), contexto);
+const { extraerDatosEKG, ekgNumero, ekgFechaHora, ekgAutocompletados, ekgFilaVacia } = contexto;
 
 // Cada renglón: [y, x1, texto1, x2, texto2, ...] -> items de PDF.js.
 const pagina = (...renglones) => renglones.flatMap(([y, ...celdas]) => {
@@ -62,6 +66,7 @@ test('genérico: medidas con signo, identificación completa y fecha', () => {
     pdf_raza: 'Sin raza definida (SRD)', pdf_sexo: 'Macho', pdf_edad: '6 años y 2 meses', pdf_peso_kg: 10.5,
     fc_minima: 59, fc_promedio: 78, fc_maxima: 90, p_ms: 30, pr_ms: 54, qrs_ms: 36, qt_ms: 109, qtc_ms: null,
     p_mv: 0.14, q_mv: -0.13, r_mv: 0.45, s_mv: -0.03, t_mv: -0.24, st_mv: -0.06, eje_qrs: -7, eje_p: -36,
+    qrs_amp_mv: null, t_ms: null, tpf_ms: null, rr_ms: null,
   };
   assert.deepEqual(JSON.parse(JSON.stringify(r.estudio)), esperado);
 });
@@ -123,6 +128,65 @@ test('acivet: "Parámetros observados", Brecha ST y peso 0,0 kg vacío', () => {
   assert.deepEqual([e.diagnostico, e.comentario], ['Arritmia sinusal', 'dld']);
 });
 
+// Posiciones y textos de una exportación directa de Biomedic; la negrita sale
+// dos veces, corrida 0,2 puntos.
+const biomedic = ({ fc = 'FC 139 lpm', conclusion = [[699.6, 80, 'taquicardia sinusal']], vacio = false } = {}) => {
+  const v = (texto) => (vacio ? texto.replace(/[\d.]+(?= ?(?:ms|mV|°))/, '--') : texto);
+  const negrita = (y, x, texto) => [[y, x, texto], [y, x - 0.2, texto]];
+  return [pagina(
+    [393.4, 25.4, '25 mm/seg - 10 mm/mV - Filtros: linea eléctrica 50hz, ruido muscular, linea de base'],
+    ...negrita(756.1, 96.1, 'Cardiología Veterinaria'), [742.7, 96.1, 'Ana Prueba'],
+    ...negrita(659.5, 29.6, 'I'), ...negrita(621.2, 29.6, 'II'), ...negrita(582.9, 29.6, 'III'),
+    [661.2, 68.7, '396'], [661.2, 119.8, '540'], [590, 60, '-1.5'], [510, 60, '+1.1'],
+    ...(fc ? negrita(647.5, 531.9, fc) : []),
+    ...negrita(758.9, 383.2, 'PRUEBA, LOLA - Estudio ECG'),
+    [744.9, 317.7, '24/12/2026'], ...negrita(744.9, 286.3, 'Fecha'), ...negrita(744.9, 377.5, 'Edad'),
+    ...negrita(699.6, 28, 'Conclusiones'), ...conclusion,
+    ...negrita(691.3, 513.8, 'Ana Prueba'), [677.4, 526.8, 'MN 1111'],
+    ...negrita(745, 430.7, 'Mediciones (II)'), [745, 480, v('Int RR: 451 ms.')], [745, 540, v('Eje QRS: 43°')],
+    [735.7, 430.7, v('Int PR: 96 ms.')], [735.7, 479.6, v('Int QRS: 67 ms.')], [735.7, 545, v('Amp QRS: 1.28 mV')],
+    [726.4, 430.7, v('Int QT: 195 ms.')], [726.4, 485, v('Int TPf: 24 ms.')], [726.4, 545, v('Amp P: 0.08 mV')],
+    [717.1, 430.7, v('Dur P: 44 ms.')], [717.1, 479.6, v('Dur T: 51 ms.')], [717.1, 545, 'Amp T: -- mV'],
+  )];
+};
+
+test('biomedic: todas las medidas, Amp QRS aparte de R, y nada de los números rojos', () => {
+  const r = extraerDatosEKG(biomedic());
+  assert.equal(r.ok, true);
+  assert.equal(r.aviso, null);
+  assert.deepEqual(JSON.parse(JSON.stringify(r.estudio)), {
+    formato: 'biomedic', diagnostico: 'taquicardia sinusal', comentario: null, fecha_estudio: '2026-12-24', hora_estudio: null,
+    codigo_referencia: null, pdf_nombre: 'PRUEBA, LOLA', pdf_tutor: null, pdf_especie: null, pdf_raza: null, pdf_sexo: null,
+    pdf_edad: null, pdf_peso_kg: null, velocidad_mm_s: 25, fc_promedio: 139, fc_minima: null, fc_maxima: null,
+    p_ms: 44, pr_ms: 96, qrs_ms: 67, qt_ms: 195, qtc_ms: null, t_ms: 51, tpf_ms: 24, rr_ms: 451,
+    p_mv: 0.08, q_mv: null, r_mv: null, s_mv: null, qrs_amp_mv: 1.28, t_mv: null, st_mv: null, eje_qrs: 43, eje_p: null,
+  });
+});
+
+test('biomedic: la FC se calcula con Int RR solo si el PDF no la trae', () => {
+  const r = extraerDatosEKG(biomedic({ fc: null }));
+  assert.equal(r.estudio.fc_promedio, 133);
+  assert.match(r.aviso, /60000 \/ 451/);
+  const sinMedidas = extraerDatosEKG(biomedic({ fc: 'FC 118 lpm', vacio: true, conclusion: [] })).estudio;
+  assert.deepEqual([sinMedidas.fc_promedio, sinMedidas.rr_ms, sinMedidas.diagnostico, sinMedidas.qrs_amp_mv], [118, null, null, null]);
+  assert.equal(extraerDatosEKG(biomedic({ fc: null, vacio: true, conclusion: [] })).ok, false);
+});
+
+test('biomedic: conclusiones en varios renglones, sin la firma; y página girada', () => {
+  const paginas = biomedic({ conclusion: [[699.6, 80, 'taquicardia sinusal'], [690.5, 28, 'Sin arritmias'], [681, 28, 'EEM conservado']] });
+  const esperado = 'taquicardia sinusal\nSin arritmias\nEEM conservado';
+  assert.equal(extraerDatosEKG(paginas).estudio.diagnostico, esperado);
+  for (const signo of [1, -1]) {
+    const girada = paginas.map((p) => p.map((i) => {
+      const [x, y] = i.transform.slice(4);
+      return { ...i, transform: [0, signo, -signo, 0, -signo * y, signo * x] };
+    }));
+    const { estudio } = extraerDatosEKG(girada);
+    assert.deepEqual([estudio.diagnostico, estudio.pdf_nombre, estudio.qt_ms, estudio.fecha_estudio],
+      [esperado, 'PRUEBA, LOLA', 195, '2026-12-24']);
+  }
+});
+
 test('PDF ajeno, sin texto o EKG vacío: avisa y no devuelve datos', () => {
   const presion = [pagina([717, 215, 'Informe de presión arterial'], [683, 43, 'Identificación'], [590, 97, '16:14', 212, '128 mmHg'])];
   const vacio = generico({ medidas: [], conclusion: [] });
@@ -141,4 +205,33 @@ test('ekgNumero y ekgFechaHora: casos límite', () => {
   assert.equal(ekgNumero('0.00mV'), 0);
   assert.deepEqual({ ...ekgFechaHora('2026-04-15 a las 9:05') }, { fecha: '2026-04-15', hora: '09:05' });
   assert.deepEqual({ ...ekgFechaHora('sin fecha') }, { fecha: null, hora: null });
+});
+
+const auto = (datos, origen) => ({ ...ekgAutocompletados(datos, origen) });
+
+test('autocompletado: valores de la carga manual según la especie', () => {
+  const manual = { formato: 'manual' };
+  assert.deepEqual(auto(manual, { especie: 'canino', fcClinica: '100' }), {
+    fc_promedio: 100, velocidad_mm_s: 25, posicion: 'Estación', ritmo_base: 'Arritmia sinusal',
+  });
+  assert.deepEqual(auto(manual, { especie: 'felino', fcClinica: '' }), {
+    fc_promedio: null, velocidad_mm_s: 25, posicion: 'Decúbito esternal', ritmo_base: 'Taquicardia sinusal',
+  });
+  // Sin especie reconocida no se supone posición ni ritmo.
+  assert.deepEqual(auto(manual, { especie: '', fcClinica: '' }), {
+    fc_promedio: null, velocidad_mm_s: 25, posicion: null, ritmo_base: null,
+  });
+});
+
+test('autocompletado: la FC del PDF le gana a la clínica, y con PDF no hay defaults', () => {
+  const origen = { especie: 'canino', fcClinica: '100' };
+  assert.deepEqual(auto({ formato: 'generico', fc_promedio: 78 }, origen), {});
+  assert.deepEqual(auto({ formato: 'biomedic', fc_promedio: 133, rr_ms: 451 }, origen), {}); // calculada
+  assert.deepEqual(auto({ formato: 'biomedic', fc_promedio: null }, origen), { fc_promedio: 100 });
+});
+
+test('una fila sin ningún dato no viaja', () => {
+  assert.equal(ekgFilaVacia({ formato: 'manual', principal: true, r_mv: null }), true);
+  assert.equal(ekgFilaVacia({ formato: 'manual', principal: true, r_mv: 0 }), false);
+  assert.equal(ekgFilaVacia({ formato: 'manual', principal: true, posicion: 'Estación' }), false);
 });

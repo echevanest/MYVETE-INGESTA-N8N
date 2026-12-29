@@ -261,6 +261,8 @@ function aplicarPerfil(perfil) {
     const campo = idCampo && document.getElementById(idCampo);
     if (campo && valor !== undefined && valor !== null) campo.value = valor;
   });
+  // Los valores se fijan sin evento: se avisa al bloque EKG (Sección 8.bis).
+  if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
 }
 
 const MAX_BOTONES_RAPIDOS = 6;
@@ -278,6 +280,8 @@ function especieActual() {
 function renderizarPerfiles() {
   const especie = especieActual();
   const perfiles = obtenerPerfilesPorEspecie(especie);
+  // Sin especie no hay dónde guardar un perfil.
+  if (btnGuardarPerfil) btnGuardarPerfil.disabled = !especie;
 
   if (selectPerfilesCompletos) {
     selectPerfilesCompletos.innerHTML = '<option value="">Seleccionar perfil...</option>';
@@ -556,19 +560,59 @@ if (bloqueFiliacion) {
   bloqueFiliacion.addEventListener('change', marcarFiliacionEditada);
 }
 
-// Asigna un valor a un <select> comparando sin distinguir mayúsculas/acentos
-// contra los `value` de sus <option>, en vez de asignación directa: el
-// raspado del DOM de MyVete llega con la capitalización propia de esa UI
-// ("Canino"), que no coincide con los value en minúscula de este formulario.
-function asignarValorSelect(select, valorEntrante) {
-  const normalizado = String(valorEntrante).trim().toLowerCase();
-  const opcion = Array.from(select.options).find((o) => o.value.toLowerCase() === normalizado);
-  if (opcion) {
-    select.value = opcion.value;
-  } else {
-    console.warn(`asignarValorSelect: sin coincidencia para "${valorEntrante}" en #${select.id}`);
-  }
+// >>> ESPECIE-PURO
+// Única normalización de especie del panel (2026-12-29): la usan la filiación
+// que llega de MyVete y el lector de PDF de EKG. Los demás módulos (EKG, eco,
+// perfiles, clasificaciones) leen #paciente-especie, que solo tiene estos valores.
+const SINONIMOS_ESPECIE = {
+  canino: ['canino', 'canina', 'caninos', 'can', 'canis', 'canis familiaris', 'canis lupus familiaris', 'canine',
+    'perro', 'perra', 'perros', 'perrito', 'perrita', 'dog', 'dogs'],
+  felino: ['felino', 'felina', 'felinos', 'felis', 'felis catus', 'felis silvestris catus', 'feline',
+    'gato', 'gata', 'gatos', 'gatito', 'gatita', 'cat', 'cats'],
+};
+
+// "  PERRA " -> 'canino' ; "Gato" -> 'felino' ; vacía o desconocida -> null
+function normalizarEspecie(valor) {
+  const limpio = String(valor == null ? '' : valor).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+  return Object.keys(SINONIMOS_ESPECIE).find((especie) => SINONIMOS_ESPECIE[especie].includes(limpio)) || null;
 }
+// <<< ESPECIE-PURO
+
+let especieConfirmada = false; // la eligió el profesional o llegó reconocida de MyVete
+
+function mostrarAvisoEspecie(mensaje) {
+  const aviso = document.getElementById('aviso-especie');
+  aviso.textContent = mensaje || '';
+  aviso.hidden = !mensaje;
+}
+
+// Especie que llega de MyVete. Si falta o no se reconoce, el campo queda sin
+// elegir y con aviso (nunca se supone canino), salvo que ya esté confirmada.
+function aplicarEspecie(valor) {
+  const select = document.getElementById('paciente-especie');
+  const especie = normalizarEspecie(valor);
+  const recibida = String(valor == null ? '' : valor).trim();
+  if (especie) {
+    select.value = especie;
+    especieConfirmada = true;
+    mostrarAvisoEspecie(null);
+  } else {
+    if (especieConfirmada || (!recibida && select.value === '')) return;
+    select.value = '';
+    mostrarAvisoEspecie(recibida
+      ? `MyVete informa "${recibida}", que el panel no reconoce. Elegí Canino o Felino si corresponde.`
+      : 'MyVete no informó la especie. Elegí Canino o Felino.');
+  }
+  // El valor se fija sin evento 'change': hay que re-renderizar los perfiles.
+  perfilActivo = null;
+  renderizarPerfiles();
+}
+
+document.getElementById('paciente-especie').addEventListener('change', () => {
+  especieConfirmada = true;
+  mostrarAvisoEspecie(null);
+});
 
 // Limpia un peso entrante que puede llegar como número, o como string con
 // coma decimal / unidad pegada ("28,5 kg", entorno ES/AR). Devuelve un string
@@ -706,13 +750,7 @@ function aplicarFiliacion(payload, origen) {
 
   if (mascota) {
     if (mascota.nombre != null) document.getElementById('paciente-nombre').value = mascota.nombre;
-    if (mascota.especie != null) {
-      asignarValorSelect(document.getElementById('paciente-especie'), mascota.especie);
-      // asignarValorSelect fija .value directo (sin evento 'change'), así que
-      // hay que re-renderizar la grilla de perfiles a mano para la nueva especie.
-      perfilActivo = null;
-      renderizarPerfiles();
-    }
+    aplicarEspecie(mascota.especie);
     if (mascota.raza != null) document.getElementById('paciente-raza').value = mascota.raza;
 
     const pesoRaw = mascota.pesoActual ?? mascota.peso;
@@ -725,6 +763,7 @@ function aplicarFiliacion(payload, origen) {
   // Especie y peso se fijan sin evento: se recalcula la interpretación (Sección
   // 10) si ya está inicializada.
   if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
+  if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
 }
 
 // Recepción de filiación raspada por el Bookmarklet de MyVete (modo iframe, o
@@ -1042,8 +1081,8 @@ function consolidarPayloadFinal() {
     // de esa atención. leerBloqueEcocardiografia / leerEstudiosEKG son function
     // declarations (hoisted): disponibles aunque se definan más abajo.
     datos_ecocardiografia: leerBloqueEcocardiografia(),
-    // Filas para la tabla Supabase `datos_ekg` (Sección 8.bis), una por PDF, o
-    // null. Reemplaza a bloque_ekg. El workflow v80 todavía no las guarda.
+    // Filas para la tabla Supabase `datos_ekg` (Sección 8.bis), una por estudio
+    // (PDF o carga manual), o null. n8n las guarda y arma la sección del informe.
     datos_ekg: leerEstudiosEKG(),
   };
 }
@@ -1772,32 +1811,36 @@ if (inputEcoPdf) {
 // ---------------------------------------------------------------------------
 // 8.bis Electrocardiograma — lectura del PDF + payload.datos_ekg (2026-12-28)
 // ---------------------------------------------------------------------------
-// Un estudio = un PDF; puede haber varios por atención y uno solo es el
-// principal. El PDF se lee en el navegador y no sale de acá: a n8n viajan solo
+// Un estudio = un PDF o una carga manual; puede haber varios por atención y uno
+// solo es el principal. El PDF se lee en el navegador y no sale de acá: a n8n viajan solo
 // los datos. El diagnóstico y el comentario se copian tal cual, sin clasificar
-// ni normalizar. Cubre los dos formatos vistos en los PDF reales: "acivet"
-// (InCardioDuo, "Parámetros observados") y "generico" (InPulse, "Informe de
-// Electrocardiograma"). Biomedic: pendiente de un PDF de muestra.
+// ni normalizar. Cubre los tres formatos vistos en los PDF reales: "acivet"
+// (InCardioDuo, "Parámetros observados"), "generico" (InPulse, "Informe de
+// Electrocardiograma") y "biomedic" ("Estudio ECG", 2026-12-29).
 // tests/ekg.test.mjs recorta el bloque entre los marcadores.
 
 // >>> PARSER-EKG-PURO
 // Las claves de salida son EXACTAMENTE las columnas de public.datos_ekg.
+// `biomedic` es la etiqueta de esa medida en los PDF de Biomedic.
 const MEDIDAS_EKG = [
   { columna: 'fc_promedio', etiqueta: 'FC promedio (lpm)', regex: /^FC (?:promedio|media)$/i },
   { columna: 'fc_minima', etiqueta: 'FC mínima (lpm)', regex: /^FC m[íi]nim[oa]$/i },
   { columna: 'fc_maxima', etiqueta: 'FC máxima (lpm)', regex: /^FC m[áa]xim[oa]$/i },
-  { columna: 'p_ms', etiqueta: 'Duración P (ms)', regex: /^Duraci[óo]n de P$/i },
-  { columna: 'pr_ms', etiqueta: 'PR / PQ (ms)', regex: /^Intervalo (?:de )?P[QR]$/i },
-  { columna: 'qrs_ms', etiqueta: 'QRS (ms)', regex: /^Duraci[óo]n del? QRS$/i },
-  { columna: 'qt_ms', etiqueta: 'QT (ms)', regex: /^Intervalo (?:de )?QT$/i },
+  { columna: 'p_ms', etiqueta: 'Duración P (ms)', regex: /^Duraci[óo]n de P$/i, biomedic: 'Dur P' },
+  { columna: 'pr_ms', etiqueta: 'PR / PQ (ms)', regex: /^Intervalo (?:de )?P[QR]$/i, biomedic: 'Int PR' },
+  { columna: 'qrs_ms', etiqueta: 'QRS (ms)', regex: /^Duraci[óo]n del? QRS$/i, biomedic: 'Int QRS' },
+  { columna: 'qt_ms', etiqueta: 'QT (ms)', regex: /^Intervalo (?:de )?QT$/i, biomedic: 'Int QT' },
   { columna: 'qtc_ms', etiqueta: 'QTc (ms)', regex: /^(?:Intervalo (?:de )?)?QT ?c(?:orregido)?$|^(?:Intervalo (?:de )?)?QT corregido$/i },
-  { columna: 'p_mv', etiqueta: 'Onda P (mV)', regex: /^Amplitud de P$/i },
+  { columna: 't_ms', etiqueta: 'Duración T (ms)', regex: /^Duraci[óo]n de T$/i, biomedic: 'Dur T' },
+  { columna: 'tpf_ms', etiqueta: 'TPF (ms)', biomedic: 'Int TPf' },
+  { columna: 'p_mv', etiqueta: 'Onda P (mV)', regex: /^Amplitud de P$/i, biomedic: 'Amp P' },
   { columna: 'q_mv', etiqueta: 'Onda Q (mV)', regex: /^Amplitud de Q$/i },
   { columna: 'r_mv', etiqueta: 'Onda R (mV)', regex: /^Amplitud de R$/i },
+  { columna: 'qrs_amp_mv', etiqueta: 'Amp QRS (mV)', regex: /^Amplitud del? QRS$/i, biomedic: 'Amp QRS' },
   { columna: 's_mv', etiqueta: 'Onda S (mV)', regex: /^Amplitud de S$/i },
-  { columna: 't_mv', etiqueta: 'Onda T (mV)', regex: /^Amplitud de T$/i },
+  { columna: 't_mv', etiqueta: 'Onda T (mV)', regex: /^Amplitud de T$/i, biomedic: 'Amp T' },
   { columna: 'st_mv', etiqueta: 'Desnivel ST (mV)', regex: /^(?:Desnivel|Brecha) ST$/i },
-  { columna: 'eje_qrs', etiqueta: 'Eje QRS (°)', regex: /^Eje QRS$/i },
+  { columna: 'eje_qrs', etiqueta: 'Eje QRS (°)', regex: /^Eje QRS$/i, biomedic: 'Eje QRS' },
   { columna: 'eje_p', etiqueta: 'Eje P (°)', regex: /^Eje P$/i },
 ];
 
@@ -1855,10 +1898,7 @@ function ekgNumero(valor) {
 
 function ekgEspecie(valor) {
   const t = ekgTextoOVacio(valor);
-  if (!t) return null;
-  if (/^(?:perr[oa]|canin[oa])$/i.test(t)) return 'canino';
-  if (/^(?:gat[oa]|felin[oa])$/i.test(t)) return 'felino';
-  return t;
+  return normalizarEspecie(t) || t;
 }
 
 // "10/6/26 a las 17:51" | "2026-04-15 a las 14:14" | "05/12/2025 15:53:05"
@@ -1897,12 +1937,88 @@ function ekgSeccion(lineas, titulo) {
   return texto.join('\n').trim() || null;
 }
 
-// paginas: [[items de getTextContent], ...]. Devuelve { ok: true, estudio } o
-// { ok: false, motivo } si el PDF no es un EKG de un formato conocido.
+const MOTIVO_EKG_VACIO = 'Es un electrocardiograma, pero no se encontraron medidas ni conclusión.';
+
+// Biomedic se reconoce por sus textos: el logo es una imagen.
+function ekgEsBiomedic(texto) {
+  return /Estudio ECG/i.test(texto) && /Mediciones \(/i.test(texto) && /Int RR/i.test(texto);
+}
+
+// Items de una página de Biomedic: sin las repeticiones (la negrita se dibuja
+// dos veces, corrida una fracción de punto) y enderezados si vienen girados.
+function ekgItemsBiomedic(items) {
+  const limpios = [];
+  for (const item of items) {
+    if (!item.str || !item.str.trim()) continue;
+    const [a, b, , , e, f] = item.transform;
+    let [x, y] = [e, f];
+    if (Math.abs(b) > Math.abs(a)) [x, y] = b > 0 ? [f, -e] : [-f, e];
+    const repetido = limpios.some((o) => o.str === item.str
+      && Math.abs(o.transform[4] - x) < 1 && Math.abs(o.transform[5] - y) < 1);
+    if (!repetido) limpios.push({ str: item.str, width: item.width, transform: [1, 0, 0, 1, x, y] });
+  }
+  return limpios;
+}
+
+// Texto del recuadro "Conclusiones": al lado del título y en los renglones de
+// abajo, hasta el trazado. A la derecha hay otro recuadro, con la firma.
+function ekgConclusionesBiomedic(items) {
+  const titulo = items.find((i) => /^Conclusiones/i.test(i.str.trim()));
+  if (!titulo) return null;
+  const [x0, y0] = titulo.transform.slice(4);
+  const ancho = Math.max(...items.map((i) => i.transform[4] + (i.width || 0))) - x0;
+  const trazado = Math.max(-Infinity, ...items
+    .filter((i) => i.transform[5] < y0 - 3 && /^(?:I{1,3}|aV[RLF]|V\d|\d{2,4}|FC \d+ ?lpm|.*mm\/seg.*)$/i.test(i.str.trim()))
+    .map((i) => i.transform[5]));
+  const recuadro = items.filter((i) => i.transform[5] <= y0 + 3 && i.transform[5] > trazado + 3
+    && i.transform[4] < x0 + ancho * 0.65);
+  return ekgLineasDePagina(recuadro).map((l) => l.texto.replace(/\t/g, ' ')).join('\n')
+    .replace(/^Conclusiones\s*:?\s*/i, '').trim() || null;
+}
+
+function extraerBiomedic(paginas) {
+  const items = paginas.map(ekgItemsBiomedic);
+  const texto = items.flatMap(ekgLineasDePagina).map((l) => l.texto).join('\n');
+  // "Int PR: 96 ms." -> 96 ; "Amp T: -- mV" -> null
+  const medida = (etiqueta) => {
+    const m = texto.match(new RegExp(`(?:^|[^a-z])${etiqueta}:\\s*([-−–]?\\d+(?:[.,]\\d+)?)\\s*(?:ms|mV|°|º)`, 'i'));
+    return m ? ekgNumero(m[1]) : null;
+  };
+  const grupo = (cadena, regex) => (cadena.match(regex) || [])[1];
+
+  const estudio = { diagnostico: ekgConclusionesBiomedic(items[0]), comentario: null, formato: 'biomedic' };
+  const { fecha, hora } = ekgFechaHora(grupo(texto, /Fecha\s+(\d{1,2}\/\d{1,2}\/\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/i));
+  estudio.fecha_estudio = fecha;
+  estudio.hora_estudio = hora;
+  // Del encabezado solo se toma el nombre, tal cual ("APELLIDO, NOMBRE").
+  for (const columna of Object.keys(IDENTIFICACION_EKG)) estudio[columna] = null;
+  const titulo = texto.split(/[\n\t]/).find((c) => /Estudio ECG$/i.test(c)) || '';
+  estudio.pdf_nombre = ekgTextoOVacio(titulo.replace(/\s*-?\s*Estudio ECG$/i, ''));
+  estudio.pdf_peso_kg = null;
+  estudio.velocidad_mm_s = ekgNumero(grupo(texto, /(\d+(?:[.,]\d+)?)\s*mm\/seg/i));
+  for (const { columna, biomedic } of MEDIDAS_EKG) estudio[columna] = biomedic ? medida(biomedic) : null;
+  estudio.rr_ms = medida('Int RR');
+  estudio.fc_promedio = ekgNumero(grupo(texto, /\bFC\s+(\d+(?:[.,]\d+)?)\s*lpm/i));
+
+  if (!estudio.diagnostico && estudio.rr_ms === null && MEDIDAS_EKG.every(({ columna }) => estudio[columna] === null)) {
+    return { ok: false, motivo: MOTIVO_EKG_VACIO };
+  }
+  let aviso = null;
+  if (estudio.fc_promedio === null && estudio.rr_ms > 0) {
+    estudio.fc_promedio = Math.round(60000 / estudio.rr_ms);
+    aviso = `El PDF no trae la FC: se calculó con Int RR (60000 / ${estudio.rr_ms} = ${estudio.fc_promedio} lpm).`;
+  }
+  return { ok: true, estudio, aviso };
+}
+
+// paginas: [[items de getTextContent], ...]. Devuelve { ok: true, estudio } (y
+// `aviso` si hay algo que revisar) o { ok: false, motivo } si el PDF no es un
+// EKG de un formato conocido.
 function extraerDatosEKG(paginas) {
   const renglones = paginas.flatMap(ekgLineasDePagina);
   const lineas = renglones.map((r) => r.texto);
-  if (!lineas.length) return { ok: false, motivo: 'El PDF no tiene texto para leer (puede ser una imagen escaneada).' };
+  if (!lineas.length) return { ok: false, motivo: 'El PDF es una imagen, sin texto para leer (escaneado, o reimpreso con "Imprimir a PDF"). Cargá el archivo original que exporta el equipo o usá "Cargar a mano".' };
+  if (ekgEsBiomedic(lineas.join('\n'))) return extraerBiomedic(paginas);
 
   const esTitulo = (l) => /^(?:Informe de )?Electrocardiograma$/i.test(l);
   if (!lineas.some(esTitulo) || !lineas.some((l) => /^Identificaci[óo]n(?:\t|$)/i.test(l))) {
@@ -1938,12 +2054,41 @@ function extraerDatosEKG(paginas) {
   }
   estudio.pdf_especie = ekgEspecie(estudio.pdf_especie);
   estudio.pdf_peso_kg = ekgNumero(valorDe(/^Peso(?: \(kg\))?$/i)) || null; // 0 = sin cargar
-  for (const { columna, regex } of MEDIDAS_EKG) estudio[columna] = ekgNumero(valorDe(regex));
+  for (const { columna, regex } of MEDIDAS_EKG) estudio[columna] = regex ? ekgNumero(valorDe(regex)) : null;
+  estudio.rr_ms = null; // solo Biomedic
 
   if (!estudio.diagnostico && MEDIDAS_EKG.every(({ columna }) => estudio[columna] === null)) {
-    return { ok: false, motivo: 'Es un electrocardiograma, pero no se encontraron medidas ni conclusión.' };
+    return { ok: false, motivo: MOTIVO_EKG_VACIO };
   }
   return { ok: true, estudio };
+}
+
+// Valores que vienen puestos en la carga manual, según la especie de la
+// filiación (2026-12-29). Sin especie reconocida no se supone ninguno.
+const FORMATO_EKG_MANUAL = 'manual';
+const VELOCIDAD_EKG_DEFECTO = 25;
+const DEFECTOS_EKG_ESPECIE = {
+  canino: { posicion: 'Estación', ritmo_base: 'Arritmia sinusal' },
+  felino: { posicion: 'Decúbito esternal', ritmo_base: 'Taquicardia sinusal' },
+};
+
+// { columna: valor } de los campos que se completan solos en un estudio.
+// Jerarquía (docs/AUTOCOMPLETADO.md): lo escrito por el profesional > el PDF
+// (incluida la FC calculada con Int RR) > el módulo anterior. Acá se resuelven
+// las dos últimas; lo escrito a mano lo protege actualizarAutocompletadoEKG.
+function ekgAutocompletados(datos, { especie, fcClinica }) {
+  const valores = {};
+  if (datos.fc_promedio == null) valores.fc_promedio = ekgNumero(fcClinica);
+  if (datos.formato === FORMATO_EKG_MANUAL) {
+    const { posicion = null, ritmo_base = null } = DEFECTOS_EKG_ESPECIE[especie] || {};
+    Object.assign(valores, { velocidad_mm_s: VELOCIDAD_EKG_DEFECTO, posicion, ritmo_base });
+  }
+  return valores;
+}
+
+// true si la fila no tiene ningún dato (p. ej. carga manual con todo borrado).
+function ekgFilaVacia(fila) {
+  return Object.entries(fila).every(([columna, valor]) => valor === null || ['principal', 'formato'].includes(columna));
 }
 // <<< PARSER-EKG-PURO
 
@@ -1959,18 +2104,72 @@ async function leerPaginasPdf(archivo) {
 }
 
 const TEXTOS_EKG = { diagnostico: 'Diagnóstico', comentario: 'Comentario' };
-const estudiosEKG = []; // { datos, tarjeta }, uno por PDF cargado
+// Campos del formulario clásico. Se completan solo en la carga manual: con PDF
+// quedan deshabilitados los que el PDF no trae. Las opciones se guardan TAL CUAL. Una casilla sin marcar viaja como
+// null: no es lo mismo que "ausente".
+const OPCIONES_SOBRECARGA_EKG = [
+  'Conservado', 'Sobrecarga eléctrica bilateral', 'Sobrecarga eléctrica derecha', 'Sobrecarga eléctrica izquierda',
+];
+const CAMPOS_EKG = [
+  { columna: 'posicion', etiqueta: 'Posición', opciones: ['Decúbito lateral derecho', 'Decúbito lateral izquierdo', 'Estación', 'Decúbito esternal'] },
+  { columna: 'velocidad_mm_s', etiqueta: 'Velocidad de corrido (mm/seg)', tipo: 'number' },
+  { columna: 'ritmo_base', etiqueta: 'Ritmo de base', tipo: 'text' },
+  { columna: 'disrritmias', etiqueta: 'Disrritmias y/o trastornos de la conducción', tipo: 'text' },
+  { columna: 'eem', etiqueta: 'EEM (eje eléctrico medio)', opciones: ['Conservado', 'Izquierdo', 'Derecho'] },
+  { columna: 'atriograma', etiqueta: 'Atriograma', opciones: OPCIONES_SOBRECARGA_EKG },
+  { columna: 'ventriculograma', etiqueta: 'Ventriculograma', opciones: OPCIONES_SOBRECARGA_EKG },
+  { columna: 'desnivel_st', etiqueta: 'Desnivel ST', tipo: 'checkbox' },
+  { columna: 'slurring', etiqueta: 'Slurring', tipo: 'checkbox' },
+  { columna: 'defecto_conduccion_iv', etiqueta: 'Defecto de conducción IV', tipo: 'checkbox' },
+];
+
+const estudiosEKG = []; // { datos, tarjeta }, uno por PDF o carga manual
 let ekgLeyendo = 0; // PDF en lectura: no se puede enviar hasta que terminen
+let ekgOmitido = false; // botón "Omitir": no se guarda ni se informa nada del EKG
 let ekgContador = 0; // para ids y nombres únicos de los campos de cada tarjeta
 
+// Paciente y tutor no se repiten acá (ya están en la filiación): los del PDF
+// solo se usan para el aviso de no coincidencia.
 function ekgResumenIdentificacion(d) {
   return [
-    d.pdf_nombre, d.pdf_especie, d.pdf_raza, d.pdf_sexo, d.pdf_edad,
-    d.pdf_peso_kg && `${d.pdf_peso_kg} kg`,
-    d.pdf_tutor && `Tutor: ${d.pdf_tutor}`,
     d.fecha_estudio && `${d.fecha_estudio.split('-').reverse().join('/')}${d.hora_estudio ? ` ${d.hora_estudio}` : ''}`,
     d.codigo_referencia && `Ref. ${d.codigo_referencia}`,
   ].filter(Boolean).join(' · ');
+}
+
+// Vuelve a completar los campos automáticos cuando cambia su origen (especie o
+// FC del examen clínico). No toca los que el profesional editó.
+function actualizarAutocompletadoEKG() {
+  const origen = {
+    especie: document.getElementById('paciente-especie').value,
+    fcClinica: document.getElementById('clinica-fc').value,
+  };
+  estudiosEKG.forEach(({ datos, tarjeta }) => {
+    for (const [columna, valor] of Object.entries(ekgAutocompletados(datos, origen))) {
+      const control = tarjeta.querySelector(`[data-columna="${columna}"]`);
+      if (!control.dataset.editado) control.value = valor == null ? '' : valor;
+    }
+  });
+}
+window.actualizarAutocompletadoEKG = actualizarAutocompletadoEKG;
+
+// PDF y carga manual son excluyentes. Al revés también: con una carga manual
+// abierta hay que quitarla antes de subir un PDF, para no perder lo escrito.
+function actualizarExclusividadEKG() {
+  const hayManual = estudiosEKG.some(({ datos }) => datos.formato === FORMATO_EKG_MANUAL);
+  const hayPdf = estudiosEKG.length > 0 && !hayManual;
+  document.getElementById('ekg-manual').hidden = hayPdf || ekgLeyendo > 0;
+  document.getElementById('ekg-pdf-input').disabled = hayManual;
+  document.getElementById('ekg-aviso-manual').hidden = !hayManual;
+}
+
+function alternarOmitirEKG() {
+  ekgOmitido = !ekgOmitido;
+  detenerDictadoActivo();
+  document.getElementById('ekg-contenido').hidden = ekgOmitido;
+  document.getElementById('ekg-aviso-omitido').hidden = !ekgOmitido;
+  document.getElementById('ekg-titulo-omitido').hidden = !ekgOmitido;
+  document.getElementById('ekg-omitir').textContent = ekgOmitido ? 'Volver a incluir' : 'Omitir';
 }
 
 // Avisa si el PDF parece de otro paciente. No bloquea: decide el profesional.
@@ -1978,14 +2177,19 @@ function actualizarAvisosPacienteEKG() {
   const limpiar = (t) => normalizarTexto(t || '').replace(/[^a-z0-9]/g, '');
   const nombre = limpiar(document.getElementById('paciente-nombre').value);
   const especie = document.getElementById('paciente-especie').value;
+  // El tutor puede venir como "Pérez, Juan": alcanza con una palabra en común.
+  const palabras = (t) => normalizarTexto(t || '').split(/[^a-z0-9]+/).filter((p) => p.length > 2);
+  const tutor = palabras(document.getElementById('tutor-nombre').value);
   estudiosEKG.forEach(({ datos, tarjeta }) => {
+    const tutorPdf = palabras(datos.pdf_tutor);
     const delPdf = limpiar(datos.pdf_nombre);
     const difiere = [];
-    if (nombre && delPdf && !nombre.includes(delPdf) && !delPdf.includes(nombre)) difiere.push('el nombre');
-    if (['canino', 'felino'].includes(datos.pdf_especie) && especie && datos.pdf_especie !== especie) difiere.push('la especie');
+    if (nombre && delPdf && !nombre.includes(delPdf) && !delPdf.includes(nombre)) difiere.push(`el nombre (el PDF dice "${datos.pdf_nombre}")`);
+    if (['canino', 'felino'].includes(datos.pdf_especie) && especie && datos.pdf_especie !== especie) difiere.push(`la especie (el PDF dice "${datos.pdf_especie}")`);
+    if (tutor.length && tutorPdf.length && !tutorPdf.some((p) => tutor.includes(p))) difiere.push(`el tutor (el PDF dice "${datos.pdf_tutor}")`);
     const aviso = tarjeta.querySelector('.ekg-aviso-paciente');
     aviso.textContent = difiere.length
-      ? `⚠️ No coincide ${difiere.join(' ni ')} con el paciente de esta consulta. Revisá que el PDF sea del animal correcto.`
+      ? `⚠️ No coincide ${difiere.join(' ni ')} con la filiación de esta consulta. Revisá que el PDF sea del animal correcto.`
       : '';
     aviso.hidden = difiere.length === 0;
   });
@@ -2030,32 +2234,59 @@ function armarTextoEKG(tarjeta, columna, valor, numero) {
   nodo.querySelector('.ekg-cancelar').addEventListener('click', cerrar);
 }
 
+function armarCampoEKG({ columna, etiqueta, tipo, opciones }, valor) {
+  const label = document.createElement('label');
+  const control = document.createElement(opciones ? 'select' : 'input');
+  control.dataset.columna = columna;
+  if (tipo === 'checkbox') {
+    label.className = 'ekg-casilla';
+    control.type = tipo;
+    control.checked = valor === true;
+    label.append(control, ` ${etiqueta}`);
+    return label;
+  }
+  label.className = 'campo-label';
+  label.textContent = etiqueta;
+  control.className = 'input-control';
+  if (opciones) control.append(new Option('—', ''), ...opciones.map((o) => new Option(o, o)));
+  else control.type = tipo;
+  if (tipo === 'number') control.step = 'any';
+  control.value = valor == null ? '' : valor;
+  label.appendChild(control);
+  return label;
+}
+
+function leerCampoEKG(control) {
+  if (control.type === 'checkbox') return control.checked || null;
+  if (control.type === 'number') return ekgNumero(control.value);
+  return control.value.trim() || null;
+}
+
 function agregarEstudioEKG(datos) {
   ekgContador += 1;
   const numero = ekgContador;
   const tarjeta = document.getElementById('plantilla-ekg').content.cloneNode(true).firstElementChild;
-  tarjeta.querySelector('.ekg-archivo').textContent = datos.archivo_original;
+  const manual = datos.formato === FORMATO_EKG_MANUAL;
+  tarjeta.querySelector('.ekg-archivo').textContent = manual ? 'Carga manual (sin PDF)' : datos.archivo_original;
   tarjeta.querySelector('.ekg-identificacion').textContent = ekgResumenIdentificacion(datos);
   tarjeta.querySelector('.ekg-principal').checked = estudiosEKG.length === 0;
 
   const medidas = tarjeta.querySelector('.ekg-medidas');
-  for (const { columna, etiqueta } of MEDIDAS_EKG) {
-    const label = document.createElement('label');
-    label.className = 'campo-label';
-    label.textContent = etiqueta;
-    const input = document.createElement('input');
-    input.type = 'number';
-    input.step = 'any';
-    input.className = 'input-control';
-    input.dataset.columna = columna;
-    input.value = datos[columna] == null ? '' : datos[columna];
-    label.appendChild(input);
-    medidas.appendChild(label);
+  for (const campo of MEDIDAS_EKG) medidas.appendChild(armarCampoEKG({ ...campo, tipo: 'number' }, datos[campo.columna]));
+  const registro = tarjeta.querySelector('.ekg-registro');
+  for (const campo of CAMPOS_EKG) {
+    const nodo = armarCampoEKG(campo, datos[campo.columna]);
+    nodo.querySelector('[data-columna]').disabled = !manual && datos[campo.columna] == null;
+    registro.appendChild(nodo);
   }
+  // Solo lo que cambia el profesional dispara estos eventos.
+  ['input', 'change'].forEach((evento) => tarjeta.addEventListener(evento, ({ target }) => {
+    if (target.dataset.columna) target.dataset.editado = 'si';
+  }));
 
   // Se agrega antes de armar los textos: el dictado busca su campo por id.
   document.getElementById('ekg-estudios').appendChild(tarjeta);
-  for (const columna of Object.keys(TEXTOS_EKG)) armarTextoEKG(tarjeta, columna, datos[columna], numero);
+  if (!manual) for (const columna of Object.keys(TEXTOS_EKG)) armarTextoEKG(tarjeta, columna, datos[columna], numero);
   tarjeta.querySelectorAll('.btn-dictado').forEach(prepararBotonDictado);
 
   const estudio = { datos, tarjeta };
@@ -2066,29 +2297,41 @@ function agregarEstudioEKG(datos) {
     estudiosEKG.splice(estudiosEKG.indexOf(estudio), 1);
     tarjeta.remove();
     if (eraPrincipal && estudiosEKG.length) estudiosEKG[0].tarjeta.querySelector('.ekg-principal').checked = true;
+    actualizarExclusividadEKG();
   });
+  actualizarAutocompletadoEKG();
+  actualizarExclusividadEKG();
   actualizarAvisosPacienteEKG();
 }
 
 // payload.datos_ekg: una fila por estudio, con las columnas de la tabla
 // datos_ekg (menos id, atencion_id, profesional_id y created_at, que los
-// resuelve n8n / la base). null si no se cargó ningún EKG.
+// resuelve n8n / la base). null si no se cargó ningún EKG o si se tocó
+// "Omitir". Una carga manual sin cambios SÍ viaja: el profesional acepta los
+// valores que venían puestos.
 function leerEstudiosEKG() {
-  if (!estudiosEKG.length) return null;
-  return estudiosEKG.map(({ datos, tarjeta }) => {
+  if (ekgOmitido) return null;
+  actualizarAutocompletadoEKG();
+  const filas = estudiosEKG.map(({ datos, tarjeta }) => {
     const fila = { ...datos, principal: tarjeta.querySelector('.ekg-principal').checked };
-    tarjeta.querySelectorAll('.ekg-medidas input').forEach((input) => {
-      fila[input.dataset.columna] = ekgNumero(input.value);
+    tarjeta.querySelectorAll('.ekg-medidas [data-columna], .ekg-registro [data-columna]').forEach((control) => {
+      fila[control.dataset.columna] = leerCampoEKG(control);
     });
     tarjeta.querySelectorAll('.ekg-texto').forEach((campo) => {
       fila[campo.dataset.columna] = campo.value.trim() || null;
     });
     return fila;
-  });
+  }).filter((fila) => !ekgFilaVacia(fila));
+  if (!filas.length) return null;
+  if (!filas.some((fila) => fila.principal)) filas[0].principal = true;
+  // Supabase exige que todas las filas de un mismo insert tengan las mismas claves.
+  const columnas = [...new Set(filas.flatMap(Object.keys))];
+  return filas.map((fila) => Object.fromEntries(columnas.map((c) => [c, fila[c] ?? null])));
 }
 
 // Motivo por el que todavía no se puede enviar, o null.
 function pendienteEKG() {
+  if (ekgOmitido) return null;
   if (ekgLeyendo > 0) return 'Todavía se está leyendo un PDF de electrocardiograma. Esperá un momento y volvé a enviar.';
   const sinAplicar = estudiosEKG.some(({ tarjeta }) => Array.from(tarjeta.querySelectorAll('.ekg-editor'))
     .some((editor) => !editor.hidden && editor.querySelector('.ekg-editor-texto').value.trim()));
@@ -2111,6 +2354,7 @@ if (inputEkgPdf) {
     }
 
     ekgLeyendo += 1;
+    actualizarExclusividadEKG();
     escribirLog('📄 Procesando PDF...');
     const mensajes = [];
     try {
@@ -2131,19 +2375,26 @@ if (inputEkgPdf) {
           }
           agregarEstudioEKG(datos);
           const leidas = MEDIDAS_EKG.filter(({ columna }) => datos[columna] != null).length;
-          mensajes.push(`✅ ${archivo.name}: ${leidas} medida(s)${datos.diagnostico ? '' : ', sin diagnóstico en el PDF'}. Revisá los datos antes de enviar.`);
+          mensajes.push(`✅ ${archivo.name}: ${leidas} medida(s)${datos.diagnostico ? '' : ', sin diagnóstico en el PDF'}.${lectura.aviso ? ` ${lectura.aviso}` : ''} Revisá los datos antes de enviar.`);
         } catch (error) {
           mensajes.push(`❌ ${archivo.name}: no se pudo leer el PDF, puede estar dañado (${error.message}). No se completó nada.`);
         }
       }
     } finally {
       ekgLeyendo -= 1;
+      actualizarExclusividadEKG();
     }
     escribirLog(mensajes.join('\n'));
   });
-  ['paciente-nombre', 'paciente-especie'].forEach((id) => {
+  document.getElementById('ekg-manual').addEventListener('click', () => {
+    agregarEstudioEKG({ formato: FORMATO_EKG_MANUAL });
+  });
+  document.getElementById('ekg-omitir').addEventListener('click', alternarOmitirEKG);
+  ['paciente-nombre', 'paciente-especie', 'tutor-nombre'].forEach((id) => {
     document.getElementById(id).addEventListener('change', actualizarAvisosPacienteEKG);
   });
+  document.getElementById('paciente-especie').addEventListener('change', actualizarAutocompletadoEKG);
+  document.getElementById('clinica-fc').addEventListener('input', actualizarAutocompletadoEKG);
 }
 
 // ---------------------------------------------------------------------------

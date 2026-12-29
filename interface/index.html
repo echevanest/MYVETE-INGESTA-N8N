@@ -36,10 +36,14 @@
         </label>
         <label class="campo-label">
           Especie
+          <!-- La opción vacía solo la pone app.js (aplicarEspecie) cuando MyVete
+               manda una especie vacía o desconocida; no se puede elegir a mano. -->
           <select id="paciente-especie" class="input-control" required>
-            <option value="canino">Canino</option>
+            <option value="" hidden>Elegí la especie</option>
+            <option value="canino" selected>Canino</option>
             <option value="felino">Felino</option>
           </select>
+          <span id="aviso-especie" class="campo-aviso" role="status" hidden></span>
         </label>
         <label class="campo-label">
           Raza
@@ -572,16 +576,24 @@
         </label>
       </details>
 
-      <!-- Electrocardiograma (2026-12-28, app.js Sección 8.bis). Cada PDF crea una
-           tarjeta desde #plantilla-ekg; viajan en payload.datos_ekg con los
+      <!-- Electrocardiograma (2026-12-28, app.js Sección 8.bis). Cada PDF o carga
+           manual crea una tarjeta desde #plantilla-ekg; viajan en payload.datos_ekg con los
            nombres de columna de la tabla Supabase `datos_ekg`. -->
       <details id="bloque-ekg" class="bloque-metrico">
-        <summary>Electrocardiograma</summary>
+        <summary>Electrocardiograma <span id="ekg-titulo-omitido" hidden>(omitido)</span></summary>
+        <div class="ekg-acciones">
+          <button type="button" id="ekg-omitir" class="btn btn-secundario">Omitir</button>
+          <span id="ekg-aviso-omitido" class="campo-aviso" role="status" hidden>Electrocardiograma omitido: no se guarda ni sale en el informe.</span>
+        </div>
+        <div id="ekg-contenido">
         <div class="eco-pdf-carga">
           <input type="file" id="ekg-pdf-input" accept=".pdf" multiple aria-label="PDF del electrocardiograma" />
+          <button type="button" id="ekg-manual" class="btn btn-secundario">Cargar a mano (sin PDF)</button>
+          <span id="ekg-aviso-manual" class="campo-aviso" hidden>Para subir un PDF, primero tocá "Quitar" en la carga manual.</span>
           <pre id="ekg-pdf-log" class="eco-pdf-log" role="status" hidden></pre>
         </div>
         <div id="ekg-estudios"></div>
+        </div>
       </details>
 
       <template id="plantilla-ekg">
@@ -594,6 +606,9 @@
           <p class="ekg-identificacion"></p>
           <p class="campo-aviso ekg-aviso-paciente" hidden></p>
           <div class="ekg-textos"></div>
+          <fieldset class="grid-metricas ekg-registro">
+            <legend>Datos del registro</legend>
+          </fieldset>
           <fieldset class="grid-metricas ekg-medidas">
             <legend>Medidas</legend>
           </fieldset>

@@ -1,0 +1,77 @@
+// Tests de la sección ELECTROCARDIOGRAMA del informe (n8n 'Preparar Datos para PDF').
+// Corre con: node --test tests/ekg_informe.test.mjs — datos inventados.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const leer = (ruta) => readFileSync(new URL(ruta, import.meta.url), 'utf8');
+const nodo = leer('../n8n/preparar_datos_pdf.ekg.js');
+const correr = (codigo, body) => {
+  const nodos = { Webhook: { body }, 'IA - Estructurar Anamnesis': {} };
+  return new Function('$', codigo)((nombre) => ({ item: { json: nodos[nombre] } }))[0].json;
+};
+const base = {
+  profesional: { nombre: 'Ana', apellido: 'Prueba', firma_url: 'x' },
+  filiacion: { mascota: { nombre: 'Lola' } },
+  datos_ecocardiografia: { dvid: 40 },
+  examen_clinico: { diagnostico: 'Sin hallazgos', acvim_estadio: 'A' },
+};
+const L = '-'.repeat(56);
+const seccion = (datosEkg) => {
+  const t = correr(nodo, { ...base, datos_ekg: datosEkg }).doc_content;
+  const i = t.indexOf('ELECTROCARDIOGRAMA\n');
+  return i === -1 ? null : t.slice(i, t.indexOf('INTERPRETACIÓN DIAGNÓSTICA'));
+};
+
+test('el nodo lleva la misma sección que n8n/seccion_ekg.js', () => {
+  assert.ok(nodo.includes(leer('../n8n/seccion_ekg.js')));
+});
+
+test('sin EKG el informe es idéntico al del nodo anterior (v81)', () => {
+  const v81 = JSON.parse(leer('../n8n/workflow_B.post-ekg.json')).nodes
+    .find((n) => n.name === 'Preparar Datos para PDF').parameters.jsCode;
+  for (const datosEkg of [null, undefined, [], [{ principal: true, diagnostico: null, desnivel_st: false }]]) {
+    const body = { ...base, datos_ekg: datosEkg };
+    assert.deepEqual(correr(nodo, body), correr(v81, body));
+  }
+});
+
+test('un estudio: solo lo completado; el 0 y los signos se conservan', () => {
+  assert.equal(seccion([{
+    principal: true, diagnostico: 'Arritmia sinusal\nEEM conservado', comentario: null, fecha_estudio: '2025-10-21',
+    hora_estudio: '09:59:00', fc_promedio: 78, p_ms: 30, p_mv: 0, s_mv: -0.14, st_mv: -0.14, desnivel_st: true, eje_qrs: 62,
+    slurring: null, archivo_original: 'x.pdf', pdf_nombre: 'OTRO',
+  }]), `ELECTROCARDIOGRAMA\n${L}\nFecha del estudio: 21/10/2025 09:59\nDiagnóstico: Arritmia sinusal\nEEM conservado\n`
+    + 'FC: promedio 78 lpm\nTiempos: P 30 ms\nAmplitudes: P 0 mV, S -0.14 mV\nDesnivel ST: -0.14 mV\nEjes: QRS 62°\n\n');
+});
+
+test('carga manual completa', () => {
+  const s = seccion([{
+    principal: true, formato: 'manual', posicion: 'Estación', velocidad_mm_s: 25, ritmo_base: 'Sinusal', disrritmias: 'No',
+    desnivel_st: true, slurring: true, defecto_conduccion_iv: true, eem: 'Izquierdo', atriograma: 'Conservado',
+    ventriculograma: 'Sobrecarga eléctrica izquierda',
+  }]);
+  assert.equal(s, `ELECTROCARDIOGRAMA\n${L}\nPosición: Estación\nVelocidad de corrido: 25 mm/seg\nRitmo de base: Sinusal\n`
+    + 'Disrritmias y/o trastornos de la conducción: No\nDesnivel ST: presente\nSlurring: presente\n'
+    + 'Defecto de conducción intraventricular: presente\nEEM: Izquierdo\nAtriograma: Conservado\n'
+    + 'Ventriculograma: Sobrecarga eléctrica izquierda\n\n');
+});
+
+test('R y Amp QRS por separado, Dur T y TPF; rr_ms no se muestra', () => {
+  assert.equal(seccion([{ principal: true, r_mv: 1.1, qrs_amp_mv: 1.28, qrs_ms: 67, t_ms: 51, tpf_ms: 24, rr_ms: 451 }]),
+    `ELECTROCARDIOGRAMA\n${L}\nTiempos: QRS 67 ms, Dur T 51 ms, TPF 24 ms\nAmplitudes: R 1.1 mV, Amp QRS 1.28 mV\n\n`);
+  assert.equal(seccion([{ principal: true, rr_ms: 451 }]), null);
+});
+
+test('varios estudios: todos, el principal primero', () => {
+  assert.equal(seccion([
+    { principal: false, diagnostico: 'Primero', fecha_estudio: '2026-01-02' },
+    { principal: true, diagnostico: 'Segundo' },
+  ]), `ELECTROCARDIOGRAMA\n${L}\nEstudio 1 (principal)\nDiagnóstico: Segundo\n\nEstudio 2 - 02/01/2026\nDiagnóstico: Primero\n\n`);
+});
+
+test('firma_index sigue apuntando a la línea de la firma', () => {
+  const r = correr(nodo, { ...base, datos_ekg: [{ principal: true, diagnostico: 'a\u0001\uE000b\r\nc' }] });
+  assert.ok(r.doc_content.includes('Diagnóstico: ab\nc\n'));
+  assert.ok(r.doc_content.slice(r.firma_index - 1).startsWith('\t\t\t\tFecha: '));
+});
