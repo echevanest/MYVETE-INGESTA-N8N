@@ -2,14 +2,12 @@
 // 2026-12-28: sección ELECTROCARDIOGRAMA del informe, desde payload.datos_ekg
 // (PDF o carga manual). Solo se imprime lo que tiene valor; sin datos devuelve
 // '' y la sección no aparece. Con varios estudios salen todos, el principal
-// primero. rr_ms no se informa. Fuente: n8n/seccion_ekg.js (tests/ekg_informe.test.mjs).
+// primero. rr_ms y la fecha del estudio no se informan. Fuente: n8n/seccion_ekg.js (tests/ekg_informe.test.mjs).
 function seccionEKG(datosEkg, separador) {
   // Google Docs descarta los caracteres de control y los de uso privado: si
   // quedaran en el texto, firma_index se correría.
   const texto = (v) => String(v == null ? '' : v)
     .replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000B-\u001F\uE000-\uF8FF]/g, '').trim();
-  const fechaHora = (e) => [texto(e.fecha_estudio).split('-').reverse().join('/'), texto(e.hora_estudio).slice(0, 5)]
-    .filter(Boolean).join(' ');
 
   const lineasDe = (e) => {
     const lineas = [];
@@ -47,15 +45,15 @@ function seccionEKG(datosEkg, separador) {
 
   const estudios = (Array.isArray(datosEkg) ? datosEkg : [])
     .filter((e) => e && typeof e === 'object')
-    .map((e) => ({ principal: e.principal === true, fecha: fechaHora(e), lineas: lineasDe(e) }))
+    .map((e) => ({ principal: e.principal === true, lineas: lineasDe(e) }))
     .filter((e) => e.lineas.length)
     .sort((a, b) => Number(b.principal) - Number(a.principal));
   if (!estudios.length) return '';
 
   return 'ELECTROCARDIOGRAMA\n' + separador + '\n' + estudios.map((e, i) => {
     const encabezado = estudios.length > 1
-      ? ['Estudio ' + (i + 1) + (e.principal ? ' (principal)' : ''), e.fecha].filter(Boolean).join(' - ')
-      : e.fecha && 'Fecha del estudio: ' + e.fecha;
+      ? 'Estudio ' + (i + 1) + (e.principal ? ' (principal)' : '')
+      : '';
     return [encabezado, ...e.lineas].filter(Boolean).join('\n');
   }).join('\n\n') + '\n\n';
 }

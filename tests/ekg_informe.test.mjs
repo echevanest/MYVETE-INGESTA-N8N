@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const leer = (ruta) => readFileSync(new URL(ruta, import.meta.url), 'utf8');
-const nodo = leer('../n8n/preparar_datos_pdf.anamnesis.js');
+const nodo = leer('../n8n/preparar_datos_pdf.v85.js');
 const correr = (codigo, body) => {
   const nodos = { Webhook: { body }, 'IA - Estructurar Anamnesis': {} };
   return new Function('$', codigo)((nombre) => ({ item: { json: nodos[nombre] } }))[0].json;
@@ -36,12 +36,12 @@ test('sin EKG el informe es idéntico al del nodo anterior (v81)', () => {
   }
 });
 
-test('un estudio: solo lo completado; el 0 y los signos se conservan', () => {
+test('un estudio: solo lo completado, sin fecha ni hora; el 0 y los signos se conservan', () => {
   assert.equal(seccion([{
     principal: true, diagnostico: 'Arritmia sinusal\nEEM conservado', comentario: null, fecha_estudio: '2025-10-21',
     hora_estudio: '09:59:00', fc_promedio: 78, p_ms: 30, p_mv: 0, s_mv: -0.14, st_mv: -0.14, desnivel_st: true, eje_qrs: 62,
     slurring: null, archivo_original: 'x.pdf', pdf_nombre: 'OTRO',
-  }]), `ELECTROCARDIOGRAMA\n${L}\nFecha del estudio: 21/10/2025 09:59\nDiagnóstico: Arritmia sinusal\nEEM conservado\n`
+  }]), `ELECTROCARDIOGRAMA\n${L}\nDiagnóstico: Arritmia sinusal\nEEM conservado\n`
     + 'FC: promedio 78 lpm\nTiempos: P 30 ms\nAmplitudes: P 0 mV, S -0.14 mV\nDesnivel ST: -0.14 mV\nEjes: QRS 62°\n\n');
 });
 
@@ -67,7 +67,7 @@ test('varios estudios: todos, el principal primero', () => {
   assert.equal(seccion([
     { principal: false, diagnostico: 'Primero', fecha_estudio: '2026-01-02' },
     { principal: true, diagnostico: 'Segundo' },
-  ]), `ELECTROCARDIOGRAMA\n${L}\nEstudio 1 (principal)\nDiagnóstico: Segundo\n\nEstudio 2 - 02/01/2026\nDiagnóstico: Primero\n\n`);
+  ]), `ELECTROCARDIOGRAMA\n${L}\nEstudio 1 (principal)\nDiagnóstico: Segundo\n\nEstudio 2\nDiagnóstico: Primero\n\n`);
 });
 
 test('firma_index sigue apuntando a la línea de la firma', () => {

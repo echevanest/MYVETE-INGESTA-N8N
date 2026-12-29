@@ -16,7 +16,7 @@ const inicioEspecie = fuente.indexOf('// >>> ESPECIE-PURO');
 const finEspecie = fuente.indexOf('// <<< ESPECIE-PURO');
 assert.ok(inicioEspecie !== -1 && finEspecie > inicioEspecie, 'marcadores ESPECIE-PURO en app.js');
 vm.runInContext(fuente.slice(inicioEspecie, finEspecie) + fuente.slice(inicio, fin), contexto);
-const { extraerDatosEKG, ekgNumero, ekgFechaHora, ekgAutocompletados, ekgFilaVacia } = contexto;
+const { extraerDatosEKG, ekgNumero, ekgAutocompletados, ekgFilaVacia } = contexto;
 
 // Cada renglón: [y, x1, texto1, x2, texto2, ...] -> items de PDF.js.
 const pagina = (...renglones) => renglones.flatMap(([y, ...celdas]) => {
@@ -56,12 +56,12 @@ const generico = ({ conclusion = [[260, 59, 'Arritmia sinusal']], medidas, extra
   [40, 220, 'Generado el 10/6/26 a las 17:55', 540, '1/2'],
 )];
 
-test('genérico: medidas con signo, identificación completa y fecha', () => {
+test('genérico: medidas con signo, identificación completa, sin fecha ni hora', () => {
   const r = extraerDatosEKG(generico());
   assert.equal(r.ok, true);
   const esperado = {
     formato: 'generico', diagnostico: 'Arritmia sinusal', comentario: 'Estudio en estación',
-    fecha_estudio: '2026-06-10', hora_estudio: '17:51', codigo_referencia: '2026_06_10__17_51',
+    codigo_referencia: '2026_06_10__17_51',
     pdf_nombre: 'DON LOLO SEGUNDO', pdf_tutor: 'Juan De Prueba', pdf_especie: 'canino',
     pdf_raza: 'Sin raza definida (SRD)', pdf_sexo: 'Macho', pdf_edad: '6 años y 2 meses', pdf_peso_kg: 10.5,
     fc_minima: 59, fc_promedio: 78, fc_maxima: 90, p_ms: 30, pr_ms: 54, qrs_ms: 36, qt_ms: 109, qtc_ms: null,
@@ -121,8 +121,8 @@ test('acivet: "Parámetros observados", Brecha ST y peso 0,0 kg vacío', () => {
   assert.equal(r.ok, true);
   const e = r.estudio;
   assert.deepEqual(
-    [e.formato, e.pdf_nombre, e.pdf_especie, e.pdf_peso_kg, e.pdf_edad, e.pdf_tutor, e.pdf_raza, e.fecha_estudio, e.hora_estudio],
-    ['acivet', 'LUNITA', 'felino', null, null, null, null, '2025-12-05', '15:53:05'],
+    [e.formato, e.pdf_nombre, e.pdf_especie, e.pdf_peso_kg, e.pdf_edad, e.pdf_tutor, e.pdf_raza],
+    ['acivet', 'LUNITA', 'felino', null, null, null, null],
   );
   assert.deepEqual([e.fc_promedio, e.qt_ms, e.eje_p, e.qrs_ms, e.st_mv], [104, 222, -107.67, 94, -0.22]);
   assert.deepEqual([e.diagnostico, e.comentario], ['Arritmia sinusal', 'dld']);
@@ -156,7 +156,7 @@ test('biomedic: todas las medidas, Amp QRS aparte de R, y nada de los números r
   assert.equal(r.ok, true);
   assert.equal(r.aviso, null);
   assert.deepEqual(JSON.parse(JSON.stringify(r.estudio)), {
-    formato: 'biomedic', diagnostico: 'taquicardia sinusal', comentario: null, fecha_estudio: '2026-12-24', hora_estudio: null,
+    formato: 'biomedic', diagnostico: 'taquicardia sinusal', comentario: null,
     codigo_referencia: null, pdf_nombre: 'PRUEBA, LOLA', pdf_tutor: null, pdf_especie: null, pdf_raza: null, pdf_sexo: null,
     pdf_edad: null, pdf_peso_kg: null, velocidad_mm_s: 25, fc_promedio: 139, fc_minima: null, fc_maxima: null,
     p_ms: 44, pr_ms: 96, qrs_ms: 67, qt_ms: 195, qtc_ms: null, t_ms: 51, tpf_ms: 24, rr_ms: 451,
@@ -205,8 +205,8 @@ test('biomedic: conclusiones en varios renglones, sin la firma; y página girada
       return { ...i, transform: [0, signo, -signo, 0, -signo * y, signo * x] };
     }));
     const { estudio } = extraerDatosEKG(girada);
-    assert.deepEqual([estudio.diagnostico, estudio.pdf_nombre, estudio.qt_ms, estudio.fecha_estudio],
-      [esperado, 'PRUEBA, LOLA', 195, '2026-12-24']);
+    assert.deepEqual([estudio.diagnostico, estudio.pdf_nombre, estudio.qt_ms],
+      [esperado, 'PRUEBA, LOLA', 195]);
   }
 });
 
@@ -221,13 +221,11 @@ test('PDF ajeno, sin texto o EKG vacío: avisa y no devuelve datos', () => {
   }
 });
 
-test('ekgNumero y ekgFechaHora: casos límite', () => {
+test('ekgNumero: casos límite', () => {
   assert.equal(ekgNumero('−0,14 mV'), -0.14);
   assert.equal(ekgNumero('---'), null);
   assert.equal(ekgNumero(''), null);
   assert.equal(ekgNumero('0.00mV'), 0);
-  assert.deepEqual({ ...ekgFechaHora('2026-04-15 a las 9:05') }, { fecha: '2026-04-15', hora: '09:05' });
-  assert.deepEqual({ ...ekgFechaHora('sin fecha') }, { fecha: null, hora: null });
 });
 
 const auto = (datos, origen) => ({ ...ekgAutocompletados(datos, origen) });

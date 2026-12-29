@@ -764,6 +764,7 @@ function aplicarFiliacion(payload, origen) {
   // 10) si ya está inicializada.
   if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
+  if (typeof window.actualizarAvisosPacienteEKG === 'function') window.actualizarAvisosPacienteEKG();
 }
 
 // Recepción de filiación raspada por el Bookmarklet de MyVete (modo iframe, o
@@ -1084,6 +1085,9 @@ function consolidarPayloadFinal() {
     // Filas para la tabla Supabase `datos_ekg` (Sección 8.bis), una por estudio
     // (PDF o carga manual), o null. n8n las guarda y arma la sección del informe.
     datos_ekg: leerEstudiosEKG(),
+    // Páginas de trazado (JPEG en base64) que n8n agrega al final del PDF del
+    // informe, o null. No se guardan en ninguna tabla ni almacenamiento.
+    trazados_ekg: leerTrazadosEKG(),
   };
 }
 
@@ -1820,7 +1824,8 @@ if (inputEcoPdf) {
 // tests/ekg.test.mjs recorta el bloque entre los marcadores.
 
 // >>> PARSER-EKG-PURO
-// Las claves de salida son EXACTAMENTE las columnas de public.datos_ekg.
+// Las claves de salida son EXACTAMENTE las columnas de public.datos_ekg. La fecha
+// y la hora del estudio no se leen ni se guardan (decisión del 2026-12-29).
 // `biomedic` es la etiqueta de esa medida en los PDF de Biomedic.
 const MEDIDAS_EKG = [
   { columna: 'fc_promedio', etiqueta: 'FC promedio (lpm)', regex: /^FC (?:promedio|media)$/i },
@@ -1901,26 +1906,6 @@ function ekgEspecie(valor) {
   return normalizarEspecie(t) || t;
 }
 
-// "10/6/26 a las 17:51" | "2026-04-15 a las 14:14" | "05/12/2025 15:53:05"
-function ekgFechaHora(valor) {
-  const t = String(valor || '');
-  const dos = (n) => String(n).padStart(2, '0');
-  let anio; let mes; let dia;
-  let m = t.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (m) [, anio, mes, dia] = m;
-  else {
-    m = t.match(/(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?!\d)/);
-    if (m) [, dia, mes, anio] = m;
-  }
-  if (!m || +mes < 1 || +mes > 12 || +dia < 1 || +dia > 31) return { fecha: null, hora: null };
-  if (String(anio).length === 2) anio = `20${anio}`;
-  const h = t.match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
-  return {
-    fecha: `${anio}-${dos(mes)}-${dos(dia)}`,
-    hora: h ? `${dos(h[1])}:${h[2]}${h[3] ? `:${h[3]}` : ''}` : null,
-  };
-}
-
 // Texto que sigue a un título de sección, tal cual y con sus renglones, hasta
 // la sección siguiente o el pie del informe. La firma va centrada o a la derecha
 // (a más de 80 puntos del título), así que se la reconoce por la posición.
@@ -1987,9 +1972,6 @@ function extraerBiomedic(paginas) {
   const grupo = (cadena, regex) => (cadena.match(regex) || [])[1];
 
   const estudio = { diagnostico: ekgConclusionesBiomedic(items[0]), comentario: null, formato: 'biomedic' };
-  const { fecha, hora } = ekgFechaHora(grupo(texto, /Fecha\s+(\d{1,2}\/\d{1,2}\/\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/i));
-  estudio.fecha_estudio = fecha;
-  estudio.hora_estudio = hora;
   // Del encabezado solo se toman el nombre, tal cual ("APELLIDO, NOMBRE"), y la
   // especie ("Canino/Caniche" -> canino). Sirven para el aviso de no coincidencia.
   for (const columna of Object.keys(IDENTIFICACION_EKG)) estudio[columna] = null;
@@ -2048,9 +2030,6 @@ function extraerDatosEKG(paginas) {
     comentario: ekgSeccion(renglones, /^Comentarios$/i),
     formato: lineas.some((l) => /^Par[áa]metros observados$/i.test(l)) ? 'acivet' : 'generico',
   };
-  const { fecha, hora } = ekgFechaHora(valorDe(/^Fecha$/i));
-  estudio.fecha_estudio = fecha;
-  estudio.hora_estudio = hora;
   for (const [columna, regex] of Object.entries(IDENTIFICACION_EKG)) {
     estudio[columna] = ekgTextoOVacio(valorDe(regex));
   }
@@ -2092,6 +2071,38 @@ function ekgAutocompletados(datos, { especie, fcClinica }) {
 function ekgFilaVacia(fila) {
   return Object.entries(fila).every(([columna, valor]) => valor === null || ['principal', 'formato'].includes(columna));
 }
+// Qué es una página de un PDF de InPulse, según sus textos: 'trazado' (rótulos de
+// derivación y pie con velocidad y ganancia), 'vfc' (análisis de variabilidad) o null.
+function ekgTipoDePagina(items) {
+  const textos = items.map((i) => (i.str || '').trim());
+  if (textos.some((t) => /^An[áa]lisis de la VFC\b/i.test(t))) return 'vfc';
+  const derivaciones = textos.some((t) => /^(?:D[1-3]|-?aV[RLF]|V\d)$/.test(t));
+  return derivaciones && textos.some((t) => /mm\/s\b.*mm\/mV/i.test(t)) ? 'trazado' : null;
+}
+
+// Recuadro del trazado de Biomedic con su pie (velocidad, filtros y logo), en
+// puntos del PDF: { x, y, ancho, alto }. rectangulos: [[x, y, ancho, alto], ...].
+// Es el rectángulo más grande que contiene todos los rótulos de derivación sin
+// ser la página entera. null si no se lo encuentra.
+function ekgCajaBiomedic(rectangulos, items, [anchoPagina, altoPagina]) {
+  const rotulos = items.filter((i) => /^(?:I{1,3}|-?aV[RLF]|V\d)$/.test((i.str || '').trim())).map((i) => i.transform.slice(4));
+  if (rotulos.length < 2) return null;
+  const caja = rectangulos
+    .filter(([x, y, w, h]) => w * h < anchoPagina * altoPagina * 0.9
+      && rotulos.every(([a, b]) => a >= x && a <= x + w && b >= y && b <= y + h))
+    .sort((a, b) => b[2] * b[3] - a[2] * a[3])[0];
+  return caja ? { x: caja[0] - 3, y: caja[1] - 24, ancho: caja[2] + 6, alto: caja[3] + 27 } : null;
+}
+
+// Páginas que viajan a n8n: primero el estudio principal; en cada estudio, el
+// trazado y después la VFC. Sin las quitadas ni las de un paciente que no
+// coincide con la filiación y que el profesional no confirmó.
+function ekgPaginasAdjuntas(estudios) {
+  return [...estudios].sort((a, b) => Number(b.principal) - Number(a.principal))
+    .filter((e) => !e.difiere || e.confirmado)
+    .flatMap((e) => [...e.trazados].sort((a, b) => Number(a.tipo === 'vfc') - Number(b.tipo === 'vfc')))
+    .filter((t) => !t.quitado);
+}
 // <<< PARSER-EKG-PURO
 
 // Lee todas las páginas de un PDF: [[items de texto], ...].
@@ -2103,6 +2114,154 @@ async function leerPaginasPdf(archivo) {
     paginas.push((await page.getTextContent()).items);
   }
   return paginas;
+}
+
+// --- Trazado (2026-12-29) ---------------------------------------------------
+// Es un dibujo vectorial del PDF: se dibuja en un canvas y viaja como JPEG.
+const SIN_NOMBRE_FILIACION = 'sin nombre';
+const TRAZADO_LADO_PX = 2000;
+const TRAZADO_CALIDAD = 0.85;
+// El webhook de n8n acepta 16 MB por envío: se deja margen para el resto.
+const TRAZADO_MAX_MB = 12;
+
+async function rectangulosDePagina(page) {
+  const { OPS, Util } = pdfjsLib;
+  const lista = await page.getOperatorList();
+  const coordenadas = { [OPS.moveTo]: 2, [OPS.lineTo]: 2, [OPS.curveTo]: 6, [OPS.curveTo2]: 4, [OPS.curveTo3]: 4, [OPS.closePath]: 0, [OPS.rectangle]: 4 };
+  const rectangulos = [];
+  const pila = [];
+  let matriz = [1, 0, 0, 1, 0, 0];
+  lista.fnArray.forEach((fn, i) => {
+    const args = lista.argsArray[i];
+    if (fn === OPS.save) pila.push(matriz);
+    else if (fn === OPS.restore) matriz = pila.pop() || matriz;
+    else if (fn === OPS.transform) matriz = Util.transform(matriz, args);
+    else if (fn === OPS.constructPath) {
+      let c = 0;
+      for (const op of args[0]) {
+        if (op === OPS.rectangle) {
+          const [x, y, w, h] = args[1].slice(c, c + 4);
+          const a = Util.applyTransform([x, y], matriz);
+          const b = Util.applyTransform([x + w, y + h], matriz);
+          rectangulos.push([Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])]);
+        }
+        c += coordenadas[op];
+      }
+    }
+  });
+  return rectangulos;
+}
+
+// Dibuja la página (o solo la caja) a TRAZADO_LADO_PX y devuelve el JPEG en base64.
+async function dibujarTrazado(page, caja) {
+  const base = page.getViewport({ scale: 1 });
+  const ancho = caja ? caja.ancho : base.width;
+  const alto = caja ? caja.alto : base.height;
+  const scale = TRAZADO_LADO_PX / Math.max(ancho, alto);
+  const viewport = page.getViewport(caja
+    ? { scale, offsetX: -(caja.x - page.view[0]) * scale, offsetY: -(page.view[3] - caja.y - alto) * scale }
+    : { scale });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(ancho * scale);
+  canvas.height = Math.round(alto * scale);
+  const canvasContext = canvas.getContext('2d');
+  canvasContext.fillStyle = '#fff'; // el JPEG no tiene transparencia
+  canvasContext.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvasContext, viewport }).promise;
+  const jpeg = canvas.toDataURL('image/jpeg', TRAZADO_CALIDAD).split(',')[1];
+  canvas.width = 0; // libera la memoria del canvas
+  return jpeg;
+}
+
+// [{ tipo: 'recuadro' | 'trazado' | 'vfc', jpeg }] de un PDF de EKG ya reconocido.
+async function leerTrazadosPdf(archivo, formato) {
+  const pdf = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
+  try {
+    const trazados = [];
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      const page = await pdf.getPage(i);
+      const { items } = await page.getTextContent();
+      if (formato === 'biomedic') {
+        const { width, height } = page.getViewport({ scale: 1 });
+        const caja = page.rotate === 0 && ekgCajaBiomedic(await rectangulosDePagina(page), items, [width, height]);
+        if (caja) trazados.push({ tipo: 'recuadro', jpeg: await dibujarTrazado(page, caja) });
+      } else {
+        const tipo = ekgTipoDePagina(items);
+        if (tipo) trazados.push({ tipo, jpeg: await dibujarTrazado(page) });
+      }
+    }
+    return trazados;
+  } finally {
+    pdf.destroy();
+  }
+}
+
+const megasTrazado = (trazados) => trazados.reduce((total, t) => total + t.jpeg.length, 0) / 1048576;
+
+function paginasAdjuntasEKG() {
+  return ekgPaginasAdjuntas(estudiosEKG.map((estudio) => ({
+    ...estudio, principal: estudio.tarjeta.querySelector('.ekg-principal').checked,
+  })));
+}
+
+// Estado del trazado en la tarjeta: qué se adjunta, y si falta confirmar.
+function actualizarTrazadoEKG(estudio) {
+  const { tarjeta, trazados, difiere, confirmado, errorTrazado, datos } = estudio;
+  if (datos.formato === FORMATO_EKG_MANUAL) return;
+  const adjuntos = ekgPaginasAdjuntas([estudio]);
+  let texto;
+  if (errorTrazado) texto = `⚠️ No se pudo preparar el trazado (${errorTrazado}). El informe sale sin él.`;
+  else if (!trazados.length) texto = 'Este PDF no trae trazado: el informe sale sin él.';
+  else if (difiere && !confirmado) texto = `⛔ El trazado NO se adjunta: ${difiere === SIN_NOMBRE_FILIACION ? 'falta el nombre del paciente en la filiación' : 'el PDF no coincide con la filiación'}. Si es correcto, confirmalo.`;
+  else if (!adjuntos.length) texto = 'No se adjunta el trazado: quitaste todas las páginas.';
+  else texto = `📎 Se ${adjuntos.length === 1 ? 'adjunta 1 página' : `adjuntan ${adjuntos.length} páginas`} al final del informe (${megasTrazado(adjuntos).toFixed(1).replace('.', ',')} MB).`;
+  tarjeta.querySelector('.ekg-trazado').hidden = false;
+  tarjeta.querySelector('.ekg-trazado-estado').textContent = texto;
+  tarjeta.querySelector('.ekg-trazado-confirmar').hidden = !(difiere && trazados.length);
+  tarjeta.querySelector('.ekg-trazado-confirmar input').checked = confirmado;
+  tarjeta.querySelector('.ekg-miniaturas').classList.toggle('ekg-sin-confirmar', Boolean(difiere && !confirmado));
+}
+
+function armarTrazadoEKG(estudio) {
+  const { tarjeta, trazados } = estudio;
+  const zona = tarjeta.querySelector('.ekg-miniaturas');
+  trazados.forEach((trazado, i) => {
+    const nombre = trazado.tipo === 'vfc' ? 'Variabilidad cardíaca (VFC)' : `Trazado${trazados.length > 1 ? ` (página ${i + 1})` : ''}`;
+    const figura = document.createElement('figure');
+    const imagen = document.createElement('img');
+    const pie = document.createElement('figcaption');
+    const boton = document.createElement('button');
+    imagen.src = `data:image/jpeg;base64,${trazado.jpeg}`;
+    imagen.alt = nombre;
+    pie.textContent = nombre;
+    boton.type = 'button';
+    boton.className = 'btn btn-secundario';
+    const pintar = () => {
+      boton.textContent = trazado.quitado ? 'Volver a incluir' : 'Quitar';
+      boton.setAttribute('aria-label', `${boton.textContent}: ${nombre}`);
+      figura.classList.toggle('ekg-quitada', Boolean(trazado.quitado));
+    };
+    boton.addEventListener('click', () => {
+      trazado.quitado = !trazado.quitado;
+      pintar();
+      actualizarTrazadoEKG(estudio);
+    });
+    pintar();
+    figura.append(imagen, pie, boton);
+    zona.appendChild(figura);
+  });
+  tarjeta.querySelector('.ekg-trazado-confirmar input').addEventListener('change', ({ target }) => {
+    estudio.confirmado = target.checked;
+    actualizarTrazadoEKG(estudio);
+  });
+}
+
+// payload.trazados_ekg: [{ tipo, jpeg }] en el orden en que van al informe, o null.
+function leerTrazadosEKG() {
+  if (ekgOmitido) return null;
+  actualizarAvisosPacienteEKG(); // por si la filiación cambió sin evento
+  const paginas = paginasAdjuntasEKG().map(({ tipo, jpeg }) => ({ tipo, jpeg }));
+  return paginas.length ? paginas : null;
 }
 
 const TEXTOS_EKG = { diagnostico: 'Diagnóstico', comentario: 'Comentario' };
@@ -2125,19 +2284,11 @@ const CAMPOS_EKG = [
   { columna: 'defecto_conduccion_iv', etiqueta: 'Defecto de conducción IV', tipo: 'checkbox' },
 ];
 
-const estudiosEKG = []; // { datos, tarjeta }, uno por PDF o carga manual
+// { datos, tarjeta, trazados, errorTrazado, difiere, confirmado }, uno por PDF o carga manual
+const estudiosEKG = [];
 let ekgLeyendo = 0; // PDF en lectura: no se puede enviar hasta que terminen
 let ekgOmitido = false; // botón "Omitir": no se guarda ni se informa nada del EKG
 let ekgContador = 0; // para ids y nombres únicos de los campos de cada tarjeta
-
-// Paciente y tutor no se repiten acá (ya están en la filiación): los del PDF
-// solo se usan para el aviso de no coincidencia.
-function ekgResumenIdentificacion(d) {
-  return [
-    d.fecha_estudio && `${d.fecha_estudio.split('-').reverse().join('/')}${d.hora_estudio ? ` ${d.hora_estudio}` : ''}`,
-    d.codigo_referencia && `Ref. ${d.codigo_referencia}`,
-  ].filter(Boolean).join(' · ');
-}
 
 // Vuelve a completar los campos automáticos cuando cambia su origen (especie o
 // FC del examen clínico). No toca los que el profesional editó.
@@ -2174,7 +2325,8 @@ function alternarOmitirEKG() {
   document.getElementById('ekg-omitir').textContent = ekgOmitido ? 'Volver a incluir' : 'Omitir';
 }
 
-// Avisa si el PDF parece de otro paciente. No bloquea: decide el profesional.
+// Avisa si el PDF parece de otro paciente. No bloquea el envío, pero el trazado
+// (que puede llevar el nombre del otro animal) no se adjunta sin confirmación.
 function actualizarAvisosPacienteEKG() {
   const limpiar = (t) => normalizarTexto(t || '').replace(/[^a-z0-9]/g, '');
   const nombre = limpiar(document.getElementById('paciente-nombre').value);
@@ -2182,7 +2334,8 @@ function actualizarAvisosPacienteEKG() {
   // El tutor puede venir como "Pérez, Juan": alcanza con una palabra en común.
   const palabras = (t) => normalizarTexto(t || '').split(/[^a-z0-9]+/).filter((p) => p.length > 2);
   const tutor = palabras(document.getElementById('tutor-nombre').value);
-  estudiosEKG.forEach(({ datos, tarjeta }) => {
+  estudiosEKG.forEach((estudio) => {
+    const { datos, tarjeta } = estudio;
     const tutorPdf = palabras(datos.pdf_tutor);
     const delPdf = limpiar(datos.pdf_nombre);
     const difiere = [];
@@ -2194,8 +2347,16 @@ function actualizarAvisosPacienteEKG() {
       ? `⚠️ No coincide ${difiere.join(' ni ')} con la filiación de esta consulta. Revisá que el PDF sea del animal correcto.`
       : '';
     aviso.hidden = difiere.length === 0;
+    // Con el nombre de la filiación vacío no se puede comparar: también hay que
+    // confirmar. La confirmación vale solo para ese paciente y esa diferencia.
+    const motivo = difiere.join('|') || (delPdf && !nombre ? SIN_NOMBRE_FILIACION : '');
+    if (motivo !== estudio.difiere || nombre !== estudio.comparadoCon) estudio.confirmado = false;
+    estudio.difiere = motivo;
+    estudio.comparadoCon = nombre;
+    actualizarTrazadoEKG(estudio);
   });
 }
+window.actualizarAvisosPacienteEKG = actualizarAvisosPacienteEKG;
 
 // Diagnóstico y comentario: solo lectura hasta tocar ✏️, que abre un cuadro
 // aparte (texto o dictado) para reemplazar o agregar al texto del PDF.
@@ -2264,13 +2425,14 @@ function leerCampoEKG(control) {
   return control.value.trim() || null;
 }
 
-function agregarEstudioEKG(datos) {
+function agregarEstudioEKG(datos, { trazados = [], errorTrazado = null } = {}) {
   ekgContador += 1;
   const numero = ekgContador;
   const tarjeta = document.getElementById('plantilla-ekg').content.cloneNode(true).firstElementChild;
   const manual = datos.formato === FORMATO_EKG_MANUAL;
   tarjeta.querySelector('.ekg-archivo').textContent = manual ? 'Carga manual (sin PDF)' : datos.archivo_original;
-  tarjeta.querySelector('.ekg-identificacion').textContent = ekgResumenIdentificacion(datos);
+  // Paciente y tutor no se repiten acá: los del PDF solo se usan para el aviso.
+  tarjeta.querySelector('.ekg-identificacion').textContent = datos.codigo_referencia ? `Ref. ${datos.codigo_referencia}` : '';
   tarjeta.querySelector('.ekg-principal').checked = estudiosEKG.length === 0;
 
   const medidas = tarjeta.querySelector('.ekg-medidas');
@@ -2291,8 +2453,9 @@ function agregarEstudioEKG(datos) {
   if (!manual) for (const columna of Object.keys(TEXTOS_EKG)) armarTextoEKG(tarjeta, columna, datos[columna], numero);
   tarjeta.querySelectorAll('.btn-dictado').forEach(prepararBotonDictado);
 
-  const estudio = { datos, tarjeta };
+  const estudio = { datos, tarjeta, trazados, errorTrazado, difiere: '', confirmado: false };
   estudiosEKG.push(estudio);
+  armarTrazadoEKG(estudio);
   tarjeta.querySelector('.ekg-quitar').addEventListener('click', () => {
     detenerDictadoActivo();
     const eraPrincipal = tarjeta.querySelector('.ekg-principal').checked;
@@ -2337,8 +2500,9 @@ function pendienteEKG() {
   if (ekgLeyendo > 0) return 'Todavía se está leyendo un PDF de electrocardiograma. Esperá un momento y volvé a enviar.';
   const sinAplicar = estudiosEKG.some(({ tarjeta }) => Array.from(tarjeta.querySelectorAll('.ekg-editor'))
     .some((editor) => !editor.hidden && editor.querySelector('.ekg-editor-texto').value.trim()));
-  return sinAplicar
-    ? 'Hay un texto del electrocardiograma sin aplicar: tocá "Reemplazar", "Agregar" o "Cancelar" antes de enviar.'
+  if (sinAplicar) return 'Hay un texto del electrocardiograma sin aplicar: tocá "Reemplazar", "Agregar" o "Cancelar" antes de enviar.';
+  return megasTrazado(paginasAdjuntasEKG()) > TRAZADO_MAX_MB
+    ? 'Hay demasiadas páginas de trazado para un solo envío: quitá alguna en el bloque Electrocardiograma.'
     : null;
 }
 
@@ -2375,7 +2539,10 @@ if (inputEkgPdf) {
             mensajes.push(`⚠️ ${archivo.name}: ese estudio ya está cargado.`);
             continue;
           }
-          agregarEstudioEKG(datos);
+          // Si el trazado falla, los datos ya leídos no se pierden.
+          const trazado = await leerTrazadosPdf(archivo, datos.formato)
+            .then((trazados) => ({ trazados }), (error) => ({ errorTrazado: error.message }));
+          agregarEstudioEKG(datos, trazado);
           const leidas = MEDIDAS_EKG.filter(({ columna }) => datos[columna] != null).length;
           mensajes.push(`✅ ${archivo.name}: ${leidas} medida(s)${datos.diagnostico ? '' : ', sin diagnóstico en el PDF'}.${lectura.aviso ? ` ${lectura.aviso}` : ''} Revisá los datos antes de enviar.`);
         } catch (error) {

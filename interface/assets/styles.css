@@ -598,12 +598,50 @@ select.campo-frecuencia:focus {
   gap: 0.4rem;
 }
 
+.ekg-casilla[hidden] {
+  display: none;
+}
+
 .ekg-editor {
   margin-top: 0.4rem;
 }
 
 .ekg-acciones {
   margin-top: 0.4rem;
+}
+
+.ekg-trazado {
+  margin-bottom: 0.75rem;
+}
+
+.ekg-trazado-estado {
+  margin: 0 0 0.4rem;
+  font-size: 0.85rem;
+}
+
+.ekg-miniaturas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.4rem;
+}
+
+.ekg-miniaturas figure {
+  margin: 0;
+  max-width: 180px;
+  font-size: 0.8rem;
+}
+
+.ekg-miniaturas img {
+  display: block;
+  max-width: 100%;
+  max-height: 180px;
+  border: 1px solid #d8dde3;
+}
+
+.ekg-sin-confirmar img,
+.ekg-quitada img {
+  opacity: 0.3;
 }
 
 /* --- Dictado por voz (Sección B) ----------------------------------------- */

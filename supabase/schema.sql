@@ -629,7 +629,8 @@ CREATE TABLE public.datos_ekg (
   diagnostico text,
   comentario text,
 
-  -- Origen
+  -- Origen. fecha_estudio y hora_estudio quedan sin uso desde el 2026-12-29:
+  -- el panel ya no las lee ni las manda (siempre NULL).
   fecha_estudio date,
   hora_estudio time,
   codigo_referencia text,
