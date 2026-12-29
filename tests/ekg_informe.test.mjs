@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const leer = (ruta) => readFileSync(new URL(ruta, import.meta.url), 'utf8');
-const nodo = leer('../n8n/preparar_datos_pdf.ekg.js');
+const nodo = leer('../n8n/preparar_datos_pdf.anamnesis.js');
 const correr = (codigo, body) => {
   const nodos = { Webhook: { body }, 'IA - Estructurar Anamnesis': {} };
   return new Function('$', codigo)((nombre) => ({ item: { json: nodos[nombre] } }))[0].json;
@@ -74,4 +74,16 @@ test('firma_index sigue apuntando a la línea de la firma', () => {
   const r = correr(nodo, { ...base, datos_ekg: [{ principal: true, diagnostico: 'a\u0001\uE000b\r\nc' }] });
   assert.ok(r.doc_content.includes('Diagnóstico: ab\nc\n'));
   assert.ok(r.doc_content.slice(r.firma_index - 1).startsWith('\t\t\t\tFecha: '));
+});
+
+test('v84: sin anamnesis no sale RESUMEN DE ANAMNESIS, diga lo que diga la IA; con anamnesis sí', () => {
+  const informe = (anamnesis) => {
+    const nodos = {
+      Webhook: { body: { ...base, examen_clinico: { ...base.examen_clinico, anamnesis } } },
+      'IA - Estructurar Anamnesis': { output: [{ content: [{ text: { resumen_anamnesis: 'Frase de la IA' } }] }] },
+    };
+    return new Function('$', nodo)((n) => ({ item: { json: nodos[n] } }))[0].json.doc_content;
+  };
+  for (const vacia of [null, undefined, '', '   \n']) assert.ok(!informe(vacia).includes('RESUMEN DE ANAMNESIS'));
+  assert.match(informe('Tose de noche'), /RESUMEN DE ANAMNESIS\n-+\nFrase de la IA/);
 });

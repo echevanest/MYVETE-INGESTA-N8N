@@ -7,11 +7,11 @@ No contiene lógica del proyecto en sí — es el respaldo local de lo que vive 
 - Plantillas JSON exportadas de cada workflow (respaldo ante cambios o errores en la nube).
 - Notas de configuración de nodos que no queden claras solo con el JSON (credenciales referenciadas, nombres de hojas de cálculo, direcciones de correo de destino).
 
-## Estado actual (2026-10-07)
+## Estado actual (2026-12-29)
 
 | Workflow | ID | Estado | Rol |
 |---|---|---|---|
-| `MYVETE - Ingesta` | `lkOwTFmVTZu7EMoU` | `active: false` (sin versión publicada) | Workflow principal (43 nodos desde 8.7h, path `ingesta-filiacion`). Se publica solo para pruebas E2E. |
+| `MYVETE - Ingesta` | `lkOwTFmVTZu7EMoU` | `active: true` (v84) | Workflow principal, en producción (49 nodos, path `ingesta-filiacion`). Un `PUT` lo publica en el acto. |
 | `MYVETE - Alta Profesional` | `MlEGaxt7k6H9SAfP` | `active: true` | Alta/upsert de profesionales (Sprint 7) + limpieza de la firma reemplazada (8.7d). |
 | `MYVETE - Ingesta (CORE) [BACKUP - NO TOCAR]` | `5gGWXOjY2BBOAfuw` | `active: false` | Backup histórico (8 nodos, path `ingesta-filiacion-v4`). **Ya no es producción** — las secciones de abajo que lo describen como activo son históricas. Sigue mandando `metricas`, columna que ya no existe: si se reactiva, su insert de atención falla. |
 
@@ -213,6 +213,7 @@ Adaptado al payload nuevo del SPA (`body.examen_clinico`, ver `SPRINT-08-ESTADO.
 *   **Credencial:** los 4 nodos HTTP usan una credencial `httpHeaderAuth` (`Supabase myvete-cardiologia (service_role, apikey header)`, id `EPCExaKpytpqeH99`) con la **service_role key** en el header `apikey`. Antes usaban la apikey publicable/anon (`sb_publishable_...`) — con RLS habilitado y sin políticas eso bloqueaba todo insert. La credencial vieja (`oE2InT94nrwQQmcX`) queda sin usar, no se borró.
 *   **Cadena Supabase actual:** `IA → Upsert Tutor → Upsert Mascota → Insert Atención Cardiología → IF - ¿Trae Ecocardiografía? → (true) Insert Datos Ecocardiografía`. `Respond to Webhook` sigue en rama paralela desde `IA` — la respuesta HTTP NO espera a la cadena Supabase.
 *   **`payload.datos_ekg`** *(2026-12-28)* — reemplaza a `bloque_ekg`, que el panel ya no manda. Lista con una fila por estudio (PDF o carga manual, `formato: 'manual'`), con los nombres de columna de la tabla `datos_ekg` y las mismas claves en todas las filas (lo exige Supabase), o `null`. La guarda `IF - ¿Trae EKG?` → `Insert Datos EKG` (v81), que agrega `atencion_id` y `profesional_id`. Desde v82, `Preparar Datos para PDF` arma con ella la sección ELECTROCARDIOGRAMA del informe (fuente: `n8n/seccion_ekg.js`; nodo completo: `n8n/preparar_datos_pdf.ekg.js`; respaldo: `n8n/workflow_B.post-ekg-informe.json`). Desde v83 (2026-12-29) la sección suma Amp QRS (`qrs_amp_mv`, aparte de `r_mv`), Dur T y TPF; `rr_ms` se guarda pero no se informa (respaldo: `n8n/workflow_B.post-ekg-biomedic.json`).
+*   **`examen_clinico.anamnesis` vacía** *(v84, 2026-12-29)* — llega `null` si está vacía o solo tiene espacios. En ese caso `Preparar Datos para PDF` no imprime RESUMEN DE ANAMNESIS (nodo completo: `n8n/preparar_datos_pdf.anamnesis.js`) y el mensaje a `IA - Estructurar Anamnesis` pide el resumen vacío (`n8n/ia_anamnesis.propuesta.txt`, ya aplicado). La IA se llama igual: otros nodos leen su salida. Cambian solo esos 2 nodos. Versión `0ee6d4e9-8a5e-47f3-8c25-5ded45157982`; copia: `n8n/workflow_B.v84.json`; respaldo de la v83: `n8n/workflow_B.pre-anamnesis.json`.
 *   **`payload.bloque_ekg`** *(2026-09-08)* — el SPA unificó el bloque de estudios y ahora manda los 4 campos de electrocardiograma en `body.bloque_ekg` (la tabla eco no tiene columnas EKG). **Ningún nodo lo consume todavía**, igual que pasaba con el viejo `body.bloque_metrico` (que el SPA ya no emite).
 
 ~~Discrepancia activeVersion vs top-level nodes~~ — resuelta: se confirmó por API que ambas coinciden hoy (`versionCounter: 10`, activa, con los 3 nodos Supabase en ambos bloques). El dump local viejo estaba desactualizado.
