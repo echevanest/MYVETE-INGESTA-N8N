@@ -1,0 +1,5 @@
+=Especie: {{ $json.body.filiacion?.mascota?.especie || 'no especificada' }}
+Diagnostico ya registrado: {{ $json.body.examen_clinico?.diagnostico || 'sin registrar' }}
+
+Anamnesis dictada por el veterinario:
+{{ String($json.body.examen_clinico?.anamnesis ?? '').trim() ? $json.body.examen_clinico.anamnesis : '(No se cargo anamnesis. Devolve resumen_anamnesis como cadena vacia, sintomas_detectados como lista vacia y todo lo demas en null.)' }}
