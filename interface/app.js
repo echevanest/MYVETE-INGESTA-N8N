@@ -1990,10 +1990,12 @@ function extraerBiomedic(paginas) {
   const { fecha, hora } = ekgFechaHora(grupo(texto, /Fecha\s+(\d{1,2}\/\d{1,2}\/\d{2,4}(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?)/i));
   estudio.fecha_estudio = fecha;
   estudio.hora_estudio = hora;
-  // Del encabezado solo se toma el nombre, tal cual ("APELLIDO, NOMBRE").
+  // Del encabezado solo se toman el nombre, tal cual ("APELLIDO, NOMBRE"), y la
+  // especie ("Canino/Caniche" -> canino). Sirven para el aviso de no coincidencia.
   for (const columna of Object.keys(IDENTIFICACION_EKG)) estudio[columna] = null;
   const titulo = texto.split(/[\n\t]/).find((c) => /Estudio ECG$/i.test(c)) || '';
   estudio.pdf_nombre = ekgTextoOVacio(titulo.replace(/\s*-?\s*Estudio ECG$/i, ''));
+  estudio.pdf_especie = ekgEspecie(grupo(texto, /Especie\/raza +([^\n\t/]+)/i));
   estudio.pdf_peso_kg = null;
   estudio.velocidad_mm_s = ekgNumero(grupo(texto, /(\d+(?:[.,]\d+)?)\s*mm\/seg/i));
   for (const { columna, biomedic } of MEDIDAS_EKG) estudio[columna] = biomedic ? medida(biomedic) : null;

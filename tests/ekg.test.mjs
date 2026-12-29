@@ -130,7 +130,7 @@ test('acivet: "Parámetros observados", Brecha ST y peso 0,0 kg vacío', () => {
 
 // Posiciones y textos de una exportación directa de Biomedic; la negrita sale
 // dos veces, corrida 0,2 puntos.
-const biomedic = ({ fc = 'FC 139 lpm', conclusion = [[699.6, 80, 'taquicardia sinusal']], vacio = false } = {}) => {
+const biomedic = ({ fc = 'FC 139 lpm', conclusion = [[699.6, 80, 'taquicardia sinusal']], vacio = false, especie = '' } = {}) => {
   const v = (texto) => (vacio ? texto.replace(/[\d.]+(?= ?(?:ms|mV|°))/, '--') : texto);
   const negrita = (y, x, texto) => [[y, x, texto], [y, x - 0.2, texto]];
   return [pagina(
@@ -141,6 +141,7 @@ const biomedic = ({ fc = 'FC 139 lpm', conclusion = [[699.6, 80, 'taquicardia si
     ...(fc ? negrita(647.5, 531.9, fc) : []),
     ...negrita(758.9, 383.2, 'PRUEBA, LOLA - Estudio ECG'),
     [744.9, 317.7, '24/12/2026'], ...negrita(744.9, 286.3, 'Fecha'), ...negrita(744.9, 377.5, 'Edad'),
+    ...negrita(731, 317.7, 'Especie/raza'), ...(especie ? [[731, 368, especie]] : []),
     ...negrita(699.6, 28, 'Conclusiones'), ...conclusion,
     ...negrita(691.3, 513.8, 'Ana Prueba'), [677.4, 526.8, 'MN 1111'],
     ...negrita(745, 430.7, 'Mediciones (II)'), [745, 480, v('Int RR: 451 ms.')], [745, 540, v('Eje QRS: 43°')],
@@ -170,6 +171,28 @@ test('biomedic: la FC se calcula con Int RR solo si el PDF no la trae', () => {
   const sinMedidas = extraerDatosEKG(biomedic({ fc: 'FC 118 lpm', vacio: true, conclusion: [] })).estudio;
   assert.deepEqual([sinMedidas.fc_promedio, sinMedidas.rr_ms, sinMedidas.diagnostico, sinMedidas.qrs_amp_mv], [118, null, null, null]);
   assert.equal(extraerDatosEKG(biomedic({ fc: null, vacio: true, conclusion: [] })).ok, false);
+});
+
+test('biomedic: la especie se lee del encabezado y se normaliza', () => {
+  const especie = (texto) => extraerDatosEKG(biomedic({ especie: texto })).estudio.pdf_especie;
+  assert.equal(especie('Canino/Caniche'), 'canino');
+  assert.equal(especie('PERRA / Mestizo'), 'canino');
+  assert.equal(especie('Gato/Siamés'), 'felino');
+  assert.equal(especie('Felino'), 'felino');
+  assert.equal(especie('Conejo/Enano'), 'Conejo'); // desconocida: tal cual, no genera aviso
+  assert.equal(especie('/Caniche'), null);
+  assert.equal(especie(''), null);
+});
+
+test('FC promedio en cascada: PDF > Int RR > examen clínico > vacía', () => {
+  const fc = (opciones, fcClinica) => {
+    const { estudio } = extraerDatosEKG(biomedic(opciones));
+    return ekgAutocompletados(estudio, { especie: 'canino', fcClinica }).fc_promedio ?? estudio.fc_promedio;
+  };
+  assert.equal(fc({}, '100'), 139); // a) informada
+  assert.equal(fc({ fc: null }, '100'), 133); // b) 60000 / 451
+  assert.equal(fc({ fc: null, vacio: true }, '100'), 100); // c) clínica
+  assert.equal(fc({ fc: null, vacio: true }, ''), null); // d) vacía
 });
 
 test('biomedic: conclusiones en varios renglones, sin la firma; y página girada', () => {
