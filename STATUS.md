@@ -565,3 +565,5 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
 8. **Presión arterial — textos del PDF (2026-12-30):** `comentarios` y `conclusions` se guardan en `datos_presion` y no se muestran. Unificarlos en una sección de interpretación diagnóstica (o similar) del informe.
 9. **Presión arterial — sugerencias (2026-12-30):** definir PAS/PAM/PAD para especies distintas de canino y felino, o cuando falta la especie. Hoy quedan sin sugerencia.
 10. **Presión arterial — columnas viejas (2026-12-30):** eliminar `pas`/`pam`/`pad` de `atenciones_cardiologia` después de verificar la v87, con respaldo y autorización. Las 8 atenciones con valores ahí son de prueba: no se copian y se limpian al final del proyecto (decisión de Marcelo, 2026-12-30).
+11. **Manual de instrucciones para profesionales (2026-12-30):** explicar, entre otras cosas, cómo cambiar la selección de imágenes de eco antes de enviar.
+12. **Imágenes de eco — parecido entre capturas (2026-12-30):** confirmar el límite `ECO_UMBRAL_PARECIDO` con más PDFs de Mindray; los únicos pares con y sin medidas vistos son de un solo estudio.

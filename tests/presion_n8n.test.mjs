@@ -214,7 +214,7 @@ test('atenciones_cardiologia deja de recibir PAS/PAM/PAD y nada más cambia', ()
 test('v87 lleva el código de los archivos y ningún nodo de EKG cambió respecto de la v86', () => {
   assert.equal(codigo('Anexar presión'), leer('../n8n/anexar_presion.js'));
   assert.equal(codigo('Unir anexos'), leer('../n8n/unir_anexos.js'));
-  assert.equal(codigo('Cerrar anexos'), leer('../n8n/cerrar_anexos.js'));
+  // 'Cerrar anexos' sigue cambiando con cada anexo nuevo: tests/eco_imagenes.test.mjs.
   assert.equal(codigo('Preparar Datos para PDF'), leer('../n8n/preparar_datos_pdf.v87.js'));
   assert.equal(codigo('Preparar alerta presión'), leer('../n8n/alerta_presion.js'));
   assert.equal(codigo('Anexar presión').match(PURO)[0], codigo('Anexar trazado EKG').match(PURO)[0]);

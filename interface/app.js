@@ -780,6 +780,7 @@ function aplicarFiliacion(payload, origen) {
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
   if (typeof window.actualizarAvisosPacienteEKG === 'function') window.actualizarAvisosPacienteEKG();
   if (typeof window.actualizarPresionFiliacion === 'function') window.actualizarPresionFiliacion();
+  if (typeof window.actualizarEcoFiliacion === 'function') window.actualizarEcoFiliacion();
 }
 
 // Recepción de filiación raspada por el Bookmarklet de MyVete (modo iframe, o
@@ -1109,6 +1110,10 @@ function consolidarPayloadFinal() {
     // Bloque original del PDF de presión (JPEG en base64) que n8n agrega al final
     // del informe, antes del trazado EKG, o null. No se guarda en ningún lado.
     bloques_presion: leerBloquesPresion(),
+    // Imágenes elegidas del PDF de eco (JPEG en base64) que n8n agrega al final del
+    // informe, después del trazado EKG, o null (Sección 8.a). No se guardan en
+    // ninguna tabla ni almacenamiento.
+    imagenes_eco: leerImagenesElegidasEco(),
   };
 }
 
@@ -1179,6 +1184,13 @@ if (btnSubmitFormulario) {
       return;
     }
 
+    const faltaEco = pendienteEco();
+    if (faltaEco) {
+      mostrarAviso(faltaEco);
+      document.getElementById('bloque-ecocardiografia').open = true;
+      return;
+    }
+
     // 8.7h: un e-mail mal formado no se envía a n8n (el informe no podría
     // salir). Vacío sí se permite: tutor sin e-mail, informe sin mail.
     const campoEmailTutor = document.getElementById('tutor-email');
@@ -1204,9 +1216,10 @@ if (btnSubmitFormulario) {
       return;
     }
 
-    // Segundo aviso si el PDF de presión parece de otro paciente: cancelar deja
-    // todo como está; confirmar envía, con el anexo incluido.
+    // Segundo aviso si el PDF de presión o el de eco parecen de otro paciente:
+    // cancelar deja todo como está; confirmar envía, con el anexo incluido.
     if (!(await confirmarPresion())) return;
+    if (!(await confirmarEco())) return;
 
     const payload = consolidarPayloadFinal();
     btnSubmitFormulario.disabled = true;
@@ -1805,10 +1818,17 @@ if (inputEcoPdf) {
     }
 
     escribirLog('📄 Procesando PDF...');
+    const [archivo] = input.files;
+    ecoLeyendo = true;
+    input.disabled = true;
     try {
-      const paginas = await leerPaginasPdf(input.files[0]);
+      const paginas = await leerPaginasPdf(archivo);
       if (extraerDatosEKG(paginas).ok) {
         escribirLog('⚠️ Este PDF es un electrocardiograma: cargalo en el bloque "Electrocardiograma", acá abajo. No se completó nada.');
+        return;
+      }
+      if (extraerDatosPresion(paginas).ok) {
+        escribirLog('⚠️ Este PDF es un informe de presión arterial: cargalo en "Constantes fisiológicas". No se completó nada.');
         return;
       }
       const textoCompleto = paginas
@@ -1838,11 +1858,347 @@ if (inputEcoPdf) {
         resumen += '\nÍndices calculados: — (falta el peso o los valores crudos).\n';
       }
       escribirLog(resumen);
+      await cargarImagenesEco(archivo, paginas);
     } catch (error) {
       escribirLog(`❌ Error al leer el PDF: ${error.message}`);
+    } finally {
+      ecoLeyendo = false;
+      input.disabled = false;
+      input.value = ''; // permite volver a elegir el mismo archivo
     }
   });
 }
+
+// ---------------------------------------------------------------------------
+// 8.a Imágenes de ecocardiografía — payload.imagenes_eco (2026-12-30)
+// ---------------------------------------------------------------------------
+// Al cargar el PDF de eco se extraen sus imágenes (capturas del equipo), sin
+// logos ni copias exactas. Las capturas casi iguales se agrupan y queda elegida
+// la que tiene medidas; el profesional puede cambiarlo. Van al final del informe:
+// no se guardan en ninguna tabla. De las imágenes NO se lee ningún número: los
+// datos salen solo del texto del PDF (extraerDatosEcocardiografia).
+// tests/eco_imagenes.test.mjs recorta el bloque entre los marcadores.
+
+// >>> ECO-IMAGENES-PURO
+// Parecido mínimo (0 a 1) para tratar dos capturas como la misma. Medido en 7 PDF
+// reales (2026-12-30): misma captura con y sin medidas, 0,40 o más; capturas
+// distintas, 0,20 o menos.
+const ECO_UMBRAL_PARECIDO = 0.3;
+// Con menos de 3 imágenes no se distinguen los rótulos fijos del equipo, que
+// inflan el parecido: se pide más.
+const ECO_UMBRAL_SIN_ROTULOS = 0.6;
+const ECO_BLOQUE_PX = 40;
+const ECO_CAMBIO_GRIS = 40; // diferencia de gris (0-255) que cuenta como cambio
+
+// Captura del equipo, y no un logo, un ícono o una banda del membrete.
+function ecoEsCaptura({ ancho, alto, anchoPt }) {
+  const forma = ancho / alto;
+  return ancho >= 480 && anchoPt >= 150 && forma >= 1.15 && forma <= 2.2;
+}
+
+function ecoBloquesIguales(a, b, x, y) {
+  let cambios = 0;
+  for (let j = y; j < y + ECO_BLOQUE_PX; j += 1) {
+    for (let i = x; i < x + ECO_BLOQUE_PX; i += 1) {
+      if (Math.abs(a.gris[j * a.ancho + i] - b.gris[j * a.ancho + i]) > ECO_CAMBIO_GRIS) cambios += 1;
+    }
+  }
+  return cambios <= ECO_BLOQUE_PX * ECO_BLOQUE_PX * 0.01;
+}
+
+// El bloque tiene dibujo o texto (no es fondo liso).
+function ecoBloqueConContenido({ gris, ancho }, x, y) {
+  let suma = 0;
+  let cuadrados = 0;
+  for (let j = y; j < y + ECO_BLOQUE_PX; j += 1) {
+    for (let i = x; i < x + ECO_BLOQUE_PX; i += 1) {
+      const v = gris[j * ancho + i];
+      suma += v;
+      cuadrados += v * v;
+    }
+  }
+  const n = ECO_BLOQUE_PX * ECO_BLOQUE_PX;
+  return cuadrados / n - (suma / n) ** 2 >= 100;
+}
+
+// Cantidad de bordes finos: el cuadro de medidas la aumenta mucho.
+function ecoDetalle({ gris, ancho, alto }) {
+  let total = 0;
+  for (let j = 1; j < alto - 1; j += 1) {
+    for (let p = j * ancho + 1; p < (j + 1) * ancho - 1; p += 1) {
+      total += (4 * gris[p] - gris[p - 1] - gris[p + 1] - gris[p - ancho] - gris[p + ancho]) ** 2;
+    }
+  }
+  return total;
+}
+
+// Parecido entre cada par de imágenes del mismo tamaño: qué parte de los bloques
+// con contenido es igual en las dos, sin contar los rótulos que se repiten en el
+// resto del estudio. Devuelve { parecido: [[...]], umbral }.
+function ecoParecidos(imagenes) {
+  const n = imagenes.length;
+  const [{ ancho, alto }] = imagenes;
+  const iguales = imagenes.map(() => Array(n).fill(0));
+  const contados = imagenes.map(() => Array(n).fill(0));
+  for (let y = 0; y + ECO_BLOQUE_PX <= alto; y += ECO_BLOQUE_PX) {
+    for (let x = 0; x + ECO_BLOQUE_PX <= ancho; x += ECO_BLOQUE_PX) {
+      const contenido = imagenes.map((im) => ecoBloqueConContenido(im, x, y));
+      const mismo = imagenes.map((a, i) => imagenes.map((b, j) => j > i && ecoBloquesIguales(a, b, x, y)));
+      const repeticiones = imagenes.map((_, i) => 1 + imagenes.filter((__, j) => mismo[Math.min(i, j)][Math.max(i, j)]).length);
+      if (n >= 3 && Math.max(...repeticiones) >= Math.max(3, n / 2)) continue; // rótulo fijo
+      for (let i = 0; i < n; i += 1) {
+        for (let j = i + 1; j < n; j += 1) {
+          if (contenido[i] || contenido[j]) {
+            contados[i][j] += 1;
+            if (mismo[i][j]) iguales[i][j] += 1;
+          }
+        }
+      }
+    }
+  }
+  return {
+    parecido: iguales.map((fila, i) => fila.map((v, j) => (contados[i][j] ? v / contados[i][j] : 0))),
+    umbral: n >= 3 ? ECO_UMBRAL_PARECIDO : ECO_UMBRAL_SIN_ROTULOS,
+  };
+}
+
+// imagenes: [{ ancho, alto, gris, huella }] en el orden del PDF. Devuelve
+// { unicas, exactas }: sin las copias exactas (se cuentan en `exactas`), y en cada
+// una `incluida` y, si es la repetida de otra, `repetidaDe` (posición en unicas).
+function ecoSeleccionar(imagenes) {
+  const unicas = [];
+  for (const im of imagenes) {
+    if (!unicas.some((u) => u.huella === im.huella && u.ancho === im.ancho && u.alto === im.alto)) unicas.push({ ...im, incluida: true, repetidaDe: null });
+  }
+  const grupo = unicas.map((_, i) => i);
+  for (const tamano of new Set(unicas.map((u) => `${u.ancho}x${u.alto}`))) {
+    const indices = unicas.map((_, i) => i).filter((i) => `${unicas[i].ancho}x${unicas[i].alto}` === tamano);
+    if (indices.length < 2) continue;
+    const { parecido, umbral } = ecoParecidos(indices.map((i) => unicas[i]));
+    indices.forEach((a, i) => indices.forEach((b, j) => {
+      if (j <= i || parecido[i][j] < umbral) return;
+      const [queda, sale] = [grupo[a], grupo[b]];
+      grupo.forEach((g, k) => { if (g === sale) grupo[k] = queda; });
+    }));
+  }
+  for (const g of new Set(grupo)) {
+    const miembros = grupo.flatMap((x, i) => (x === g ? [i] : []));
+    if (miembros.length < 2) continue;
+    // La que tiene medidas: claramente más detalle. Si empatan, la primera.
+    const detalle = new Map(miembros.map((i) => [i, ecoDetalle(unicas[i])]));
+    const elegida = miembros.reduce((m, i) => (detalle.get(i) > detalle.get(m) * 1.1 ? i : m));
+    miembros.filter((i) => i !== elegida).forEach((i) => { Object.assign(unicas[i], { incluida: false, repetidaDe: elegida }); });
+  }
+  return { unicas, exactas: imagenes.length - unicas.length };
+}
+
+// Paciente según el texto del PDF, solo para el aviso de no coincidencia. Mindray:
+// "Nomb: apellido,nombre"; Vinno: "Nombre : X ID Paciente :"; SonoScape: "ID paciente : X".
+function ecoPacientePdf(paginas) {
+  const lineas = paginas.flatMap(ekgLineasDePagina).map((l) => l.texto.replace(/\t/g, ' '));
+  const buscar = (etiqueta) => {
+    const regex = new RegExp(`(?:^|\\s)${etiqueta}\\s*:\\s*(.*?)(?=\\s+(?:ID|Animal|Especie|Sexo|G[ée]nero|Edad|N[º°]|Servidor|Fecha)\\b[^:]*:|\\s+N[º°]\\s*:|$)`, 'i');
+    for (const linea of lineas) {
+      const m = linea.match(regex);
+      if (m && ekgTextoOVacio(m[1])) return m[1].trim();
+    }
+    return null;
+  };
+  const id = buscar('ID\\s+paciente');
+  return {
+    pdf_nombre: buscar('Nomb(?:re)?') || (/[a-záéíóúñ]{2}/i.test(id || '') ? id : null),
+    pdf_especie: normalizarEspecie(buscar('(?:Animal|Especie)')),
+    pdf_tutor: buscar('(?:Due[ñn]o|Tutor|Propietario)'),
+  };
+}
+// <<< ECO-IMAGENES-PURO
+
+const ECO_CALIDAD_JPEG = 0.9;
+// { paciente, unicas: [{ jpeg, pagina, incluida, repetidaDe }], exactas, error }
+let ecoPdf = null;
+let ecoLeyendo = false;
+
+// Píxeles de una imagen de pdf.js -> { jpeg, gris, huella }, en su tamaño real.
+function ecoConvertirImagen({ width: ancho, height: alto, kind, data }) {
+  const canales = { 2: 3, 3: 4 }[kind]; // ImageKind: 2 = RGB, 3 = RGBA
+  if (!canales || !data) throw new Error('formato de imagen no soportado');
+  const canvas = document.createElement('canvas');
+  canvas.width = ancho;
+  canvas.height = alto;
+  const contexto = canvas.getContext('2d');
+  const salida = contexto.createImageData(ancho, alto);
+  const gris = new Uint8Array(ancho * alto);
+  let h1 = 0x811c9dc5;
+  let h2 = 0x1b873593;
+  for (let p = 0; p < gris.length; p += 1) {
+    const o = p * canales;
+    const alfa = canales === 4 ? data[o + 3] / 255 : 1;
+    // El JPEG no tiene transparencia: se compone sobre blanco.
+    const [r, g, b] = [0, 1, 2].map((c) => Math.round(data[o + c] * alfa + 255 * (1 - alfa)));
+    const color = (r << 16) | (g << 8) | b;
+    h1 = Math.imul(h1 ^ color, 0x01000193);
+    h2 = Math.imul(h2 ^ color, 0x5bd1e995) + p | 0;
+    gris[p] = 0.3 * r + 0.59 * g + 0.11 * b;
+    salida.data.set([r, g, b, 255], p * 4);
+  }
+  contexto.putImageData(salida, 0, 0);
+  const jpeg = canvas.toDataURL('image/jpeg', ECO_CALIDAD_JPEG).split(',')[1];
+  canvas.width = 0; // libera la memoria del canvas
+  return { ancho, alto, gris, huella: `${h1}/${h2}`, jpeg };
+}
+
+// Capturas del PDF en orden de lectura: por página, de arriba abajo y de izquierda a derecha.
+async function leerImagenesEco(archivo) {
+  const pdf = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
+  try {
+    const { OPS, Util } = pdfjsLib;
+    const imagenes = [];
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      const page = await pdf.getPage(i);
+      const lista = await page.getOperatorList();
+      const pila = [];
+      const dibujadas = [];
+      let matriz = [1, 0, 0, 1, 0, 0];
+      lista.fnArray.forEach((fn, k) => {
+        const args = lista.argsArray[k];
+        if (fn === OPS.save) pila.push(matriz);
+        else if (fn === OPS.restore) matriz = pila.pop() || matriz;
+        else if (fn === OPS.transform) matriz = Util.transform(matriz, args);
+        else if (fn === OPS.paintImageXObject) dibujadas.push({ id: args[0], ancho: args[1], alto: args[2], anchoPt: Math.hypot(matriz[0], matriz[1]), x: matriz[4], y: matriz[5] });
+      });
+      const capturas = dibujadas.filter(ecoEsCaptura).sort((a, b) => (Math.abs(a.y - b.y) > 20 ? b.y - a.y : a.x - b.x));
+      const convertidas = new Map(); // el mismo archivo puede estar dibujado varias veces
+      for (const { id } of capturas) {
+        if (!convertidas.has(id)) {
+          const objetos = id.startsWith('g_') ? page.commonObjs : page.objs;
+          const cruda = await new Promise((resolver) => { objetos.get(id, resolver); });
+          if (!cruda) throw new Error('una imagen del PDF está dañada');
+          convertidas.set(id, ecoConvertirImagen(cruda));
+        }
+        imagenes.push({ ...convertidas.get(id), pagina: i });
+      }
+      page.cleanup();
+    }
+    return imagenes;
+  } finally {
+    pdf.destroy();
+  }
+}
+
+function textoAvisoEco() {
+  if (!ecoPdf) return '';
+  const { difiere, motivo } = compararPacientePdf(ecoPdf.paciente);
+  if (!motivo) return '';
+  return difiere.length
+    ? `⚠️ No coincide ${difiere.join(' ni ')} con la filiación de esta consulta. Revisá que el PDF sea del animal correcto.`
+    : '⚠️ Falta el nombre del paciente en la filiación: no se puede comparar con el PDF.';
+}
+
+function actualizarImagenesEco() {
+  const zona = document.getElementById('eco-imagenes');
+  zona.hidden = !ecoPdf;
+  if (!ecoPdf) return;
+  const aviso = document.getElementById('eco-aviso-paciente');
+  aviso.textContent = textoAvisoEco();
+  aviso.hidden = !aviso.textContent;
+
+  const { unicas, exactas, error } = ecoPdf;
+  const elegidas = unicas.filter((u) => u.incluida);
+  const partes = [];
+  if (error) partes.push(`⚠️ No se pudieron preparar las imágenes (${error}). Las medidas se cargaron igual; el informe sale sin imágenes de eco.`);
+  else if (!unicas.length) partes.push('Este PDF no trae imágenes de eco: el informe sale sin ellas.');
+  else {
+    partes.push(elegidas.length
+      ? `📎 ${elegidas.length === 1 ? 'Se adjunta 1 imagen' : `Se adjuntan ${elegidas.length} imágenes`} al final del informe (${megasTrazado(elegidas).toFixed(1).replace('.', ',')} MB).`
+      : 'No se adjunta ninguna imagen de eco.');
+    if (exactas) partes.push(`${exactas === 1 ? 'Se descartó 1 copia exacta' : `Se descartaron ${exactas} copias exactas`}.`);
+    if (elegidas.length && unicas.some((u) => u.repetidaDe !== null && !u.incluida)) partes.push('Las repetidas quedan afuera: podés incluirlas o cambiar la elegida.');
+    if (!ecoPdf.paciente.pdf_nombre) partes.push('El PDF no trae el nombre del paciente en el texto: verificá que sea el correcto.');
+  }
+  document.getElementById('eco-imagenes-estado').textContent = partes.join(' ');
+  document.getElementById('eco-imagenes-quitar').hidden = !elegidas.length;
+}
+
+function armarMiniaturasEco() {
+  const zona = document.getElementById('eco-miniaturas');
+  zona.replaceChildren();
+  if (!ecoPdf) return;
+  const pintores = ecoPdf.unicas.map((unica, i) => {
+    const nombre = `Imagen ${i + 1} (pág. ${unica.pagina})`;
+    const figura = document.createElement('figure');
+    const imagen = document.createElement('img');
+    const pie = document.createElement('figcaption');
+    const boton = document.createElement('button');
+    imagen.src = `data:image/jpeg;base64,${unica.jpeg}`;
+    imagen.alt = nombre;
+    pie.textContent = unica.repetidaDe === null ? nombre : `${nombre} · repetida de la ${unica.repetidaDe + 1}`;
+    boton.type = 'button';
+    boton.className = 'btn btn-secundario';
+    boton.addEventListener('click', () => {
+      unica.incluida = !unica.incluida;
+      pintar();
+      actualizarImagenesEco();
+    });
+    const pintar = () => {
+      boton.textContent = unica.incluida ? 'Quitar' : 'Incluir';
+      boton.setAttribute('aria-label', `${boton.textContent}: ${nombre}`);
+      figura.classList.toggle('ekg-quitada', !unica.incluida);
+    };
+    figura.append(imagen, pie, boton);
+    zona.appendChild(figura);
+    return pintar;
+  });
+  pintores.forEach((pintar) => pintar());
+}
+
+function quitarImagenesEco() {
+  if (!ecoPdf) return;
+  ecoPdf.unicas.forEach((u) => { u.incluida = false; });
+  armarMiniaturasEco();
+  actualizarImagenesEco();
+}
+
+// Lee las imágenes de un PDF de eco ya aceptado. Reemplaza las del PDF anterior; si
+// falla, las medidas no se pierden.
+async function cargarImagenesEco(archivo, paginas) {
+  const paciente = ecoPacientePdf(paginas);
+  try {
+    const { unicas, exactas } = ecoSeleccionar(await leerImagenesEco(archivo));
+    // Los píxeles ya no hacen falta: quedan solo los JPEG.
+    ecoPdf = { paciente, exactas, error: null, unicas: unicas.map(({ jpeg, pagina, incluida, repetidaDe }) => ({ jpeg, pagina, incluida, repetidaDe })) };
+  } catch (error) {
+    ecoPdf = { paciente, unicas: [], exactas: 0, error: error.message };
+  }
+  armarMiniaturasEco();
+  actualizarImagenesEco();
+}
+
+// payload.imagenes_eco: [{ tipo: 'eco', jpeg }] en el orden del PDF, o null.
+function leerImagenesElegidasEco() {
+  const elegidas = ecoPdf ? ecoPdf.unicas.filter((u) => u.incluida) : [];
+  return elegidas.length ? elegidas.map(({ jpeg }) => ({ tipo: 'eco', jpeg })) : null;
+}
+
+// Motivo por el que todavía no se puede enviar, o null. El límite es del envío
+// entero: suma las imágenes de eco, el bloque de presión y el trazado EKG.
+function pendienteEco() {
+  if (ecoLeyendo) return 'Todavía se está leyendo el PDF de ecocardiograma. Esperá un momento y volvé a enviar.';
+  const imagenes = leerImagenesElegidasEco();
+  return imagenes && megasTrazado([...imagenes, ...(leerBloquesPresion() || []), ...(leerTrazadosEKG() || [])]) > TRAZADO_MAX_MB
+    ? 'Los anexos (imágenes de eco, presión y electrocardiograma) son demasiado pesados para un solo envío: quitá algunas imágenes de eco.'
+    : null;
+}
+
+function confirmarEco() {
+  actualizarImagenesEco(); // por si la filiación cambió sin evento
+  return preguntarSeguro('eco-dialogo', textoAvisoEco());
+}
+
+window.actualizarEcoFiliacion = actualizarImagenesEco;
+document.getElementById('eco-imagenes-quitar').addEventListener('click', quitarImagenesEco);
+['paciente-nombre', 'paciente-especie', 'tutor-nombre'].forEach((id) => {
+  document.getElementById(id).addEventListener('change', actualizarImagenesEco);
+});
 
 // ---------------------------------------------------------------------------
 // 8.bis Electrocardiograma — lectura del PDF + payload.datos_ekg (2026-12-28)
@@ -2777,14 +3133,17 @@ function actualizarAvisosPresion() {
   if (jpeg) miniatura.src = `data:image/jpeg;base64,${jpeg}`;
 }
 
-// Con una no coincidencia, pregunta antes de enviar: true si se puede seguir. Es un
-// <dialog> y no window.confirm(): Chrome lo anula dentro del iframe de MyVete.
 function confirmarPresion() {
   actualizarAvisosPresion(); // por si la filiación cambió sin evento
-  const aviso = textoAvisoPresion();
+  return preguntarSeguro('presion-dialogo', textoAvisoPresion());
+}
+
+// Con una no coincidencia, pregunta antes de enviar: true si se puede seguir. Es un
+// <dialog> y no window.confirm(): Chrome lo anula dentro del iframe de MyVete.
+function preguntarSeguro(id, aviso) {
   if (!aviso) return Promise.resolve(true);
-  const dialogo = document.getElementById('presion-dialogo');
-  document.getElementById('presion-dialogo-texto').textContent = aviso;
+  const dialogo = document.getElementById(id);
+  document.getElementById(`${id}-texto`).textContent = aviso;
   dialogo.returnValue = ''; // Escape cierra sin cambiarlo: cuenta como cancelar
   dialogo.showModal();
   return new Promise((resolver) => {

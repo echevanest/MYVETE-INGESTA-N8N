@@ -256,7 +256,7 @@ function conEnvio(p) {
   Object.assign(p.c, { envios, fetch: async (_, { body }) => { envios.push(JSON.parse(body)); return { ok: true, json: async () => ({}) }; } });
   vm.runInContext(`(() => {
     const btnSubmitFormulario = document.getElementById('btn'); const avisoFormulario = document.getElementById('aviso-formulario');
-    const leerDiagnostico = () => 'x', pendienteEKG = () => null, revisarEmailTutor = () => {}, EMAIL_VALIDO = /@/;
+    const leerDiagnostico = () => 'x', pendienteEKG = () => null, pendienteEco = () => null, confirmarEco = async () => true, revisarEmailTutor = () => {}, EMAIL_VALIDO = /@/;
     const mostrarAviso = (m) => { avisoFormulario.textContent = m; }, mostrarBorradorMedico = () => {}, destinoBookmarklet = () => null;
     const WEBHOOK_URL_N8N = 'x'; window.profesionalActual = { profesional_id: 'p' };
     const consolidarPayloadFinal = () => ({ datos_presion: leerDatosPresion(), bloques_presion: leerBloquesPresion() });

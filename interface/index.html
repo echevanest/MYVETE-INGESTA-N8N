@@ -311,10 +311,6 @@
         <legend class="campo-label">Auscultación cardíaca</legend>
       </fieldset>
 
-      <!-- 16. [RESERVADO] Imágenes de eco / Doppler — no implementado todavía. -->
-      <!-- 17. [RESERVADO] Trazado de ECG — no implementado todavía. -->
-      <p class="placeholder-reservado">Reservado: imágenes de eco/Doppler y trazado de ECG (próximos sprints).</p>
-
       <!-- Datos Ecocardiográficos (el electro tiene su propio bloque, #bloque-ekg,
            desde el 2026-12-28). Colapsado por defecto: la mayoría
            de las consultas no trae estudio de imagen. Nunca se precarga por
@@ -344,6 +340,17 @@
            2026-10-01; antes las de Modo M iban en cm), fracciones en %,
            velocidades en cm/s, tiempos en ms — misma convención que el
            extractor de app.js, que convierte por dentro para calcular. -->
+      <!-- Segundo aviso, al enviar con un PDF de eco que no coincide con la filiación.
+           Va fuera del <details>: cerrado, no lo dejaría ver. -->
+      <dialog id="eco-dialogo" class="dialogo-seguro" aria-labelledby="eco-dialogo-titulo">
+        <form method="dialog">
+          <h3 id="eco-dialogo-titulo">¿Estás seguro?</h3>
+          <p id="eco-dialogo-texto" class="campo-aviso"></p>
+          <p>Si seguís, la consulta se envía con los datos y las imágenes de este PDF de ecocardiograma.</p>
+          <button value="cancelar" class="btn btn-secundario" autofocus>Cancelar</button>
+          <button value="enviar" class="btn btn-secundario">Sí, enviar igual</button>
+        </form>
+      </dialog>
       <details id="bloque-ecocardiografia" class="bloque-metrico">
         <summary>Ecocardiograma</summary>
 
@@ -353,6 +360,14 @@
             ➕ Mostrar campos vacíos
           </button>
           <pre id="eco-pdf-log" class="eco-pdf-log" hidden></pre>
+        </div>
+
+        <!-- Imágenes del PDF de eco (app.js Sección 8.a) que van al final del informe. -->
+        <div id="eco-imagenes" class="ekg-trazado" hidden>
+          <p id="eco-aviso-paciente" class="campo-aviso" role="status" hidden></p>
+          <p id="eco-imagenes-estado" class="ekg-trazado-estado" role="status"></p>
+          <button type="button" id="eco-imagenes-quitar" class="btn btn-secundario">Quitar todas las imágenes</button>
+          <div id="eco-miniaturas" class="ekg-miniaturas"></div>
         </div>
 
         <fieldset class="grid-metricas">
@@ -773,8 +788,6 @@
         </button>
       </div>
 
-      <!-- 21. [RESERVADO] Fotos del ecocardiograma — no implementado todavía. -->
-      <p class="placeholder-reservado">Reservado: fotos del ecocardiograma (próximos sprints).</p>
     </section>
 
     <!-- Renglón de soplo — clonado por app.js (Sección 9). Los <select> se llenan

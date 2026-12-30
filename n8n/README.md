@@ -11,23 +11,26 @@ No contiene lógica del proyecto en sí — es el respaldo local de lo que vive 
 
 | Workflow | ID | Estado | Rol |
 |---|---|---|---|
-| `MYVETE - Ingesta` | `lkOwTFmVTZu7EMoU` | `active: true` (v87) | Workflow principal, en producción (69 nodos, path `ingesta-filiacion`). Un `PUT` lo publica en el acto. |
+| `MYVETE - Ingesta` | `lkOwTFmVTZu7EMoU` | `active: true` (v88) | Workflow principal, en producción (74 nodos, path `ingesta-filiacion`). Un `PUT` lo publica en el acto. |
 | `MYVETE - Alta Profesional` | `MlEGaxt7k6H9SAfP` | `active: true` | Alta/upsert de profesionales (Sprint 7) + limpieza de la firma reemplazada (8.7d). |
 | `MYVETE - Ingesta (CORE) [BACKUP - NO TOCAR]` | `5gGWXOjY2BBOAfuw` | `active: false` | Backup histórico (8 nodos, path `ingesta-filiacion-v4`). **Ya no es producción** — las secciones de abajo que lo describen como activo son históricas. Sigue mandando `metricas`, columna que ya no existe: si se reactiva, su insert de atención falla. |
 
-### Anexos del informe: una rama por anexo y unión final (v87, 2026-12-30)
+### Anexos del informe: una rama por anexo y unión final (v87 y v88, 2026-12-30)
 
-Criterio general para todo anexo del informe, incluidas las futuras imágenes de ecocardiografía (todavía no implementadas).
+Criterio general para todo anexo del informe. La v88 (`armar_v88.mjs`) sumó la rama de imágenes de ecocardiografía sin tocar las de presión y EKG.
 
 ```
 Exportar PDF ─┬─ rama presión ─┐
-              └─ rama EKG ─────┴─ Juntar ramas de anexos → Unir anexos → Cerrar anexos → Drive, mail
+              ├─ rama EKG ─────┤
+              └─ rama eco ─────┴─ Juntar ramas de anexos → Unir anexos → Cerrar anexos → Drive, mail
 ```
 
 - **Cada rama** parte del PDF exportado, tiene su nodo de anexado (`continueErrorOutput`), su nodo de recuperación y su alerta. No lee nada de las otras y entrega siempre un PDF: con su anexo, o el original si no hay o falló.
-- **`Juntar ramas de anexos`** (Merge, append) espera a todas. El número de entrada es el orden en el informe: 0 presión, 1 EKG.
-- **`Unir anexos`** (`unir_anexos.js`): n8n no tiene un nodo que una PDFs, así que lo hace este Code: toma lo que cada rama agregó al mismo PDF original y lo renumera. Solo entiende PDFs ampliados con `anexarPaginasJpeg`. Con un solo anexo, sale el PDF de esa rama sin cambios.
+- **`Juntar ramas de anexos`** (Merge, append) espera a todas. El número de entrada es el orden en el informe: 0 presión, 1 EKG, 2 eco.
+- **`Unir anexos`** (`unir_anexos.js`): n8n no tiene un nodo que una PDFs, así que lo hace este Code: toma lo que cada rama agregó al mismo PDF original y lo renumera. Solo entiende PDFs ampliados con `anexarPaginasJpeg` o `anexarGrillaJpeg`. Con un solo anexo, sale el PDF de esa rama sin cambios.
 - **`Cerrar anexos`** (`cerrar_anexos.js`) garantiza un único PDF hacia Drive y el mail. Si un nodo Code se corta por tiempo o memoria, n8n deja pasar su entrada por la salida normal, sin marcar error: este nodo lo detecta, conserva el anexo que haya y dispara `Alertar fallo unión de anexos`.
+
+- **Rama eco** (`anexar_eco.js`): `payload.imagenes_eco` (`[{ tipo: 'eco', jpeg }]` o `null`), en hojas A4 de 2 columnas por las filas que entren (6 imágenes 4:3 por hoja). Las imágenes no se guardan en Supabase: ni tabla ni bucket.
 
 Para sumar un anexo: su rama (copiando la de presión, con `<anexo>_paginas` / `<anexo>_error` en el JSON), una entrada más en `Juntar ramas de anexos`, y su línea en la lista de `Cerrar anexos`. Las otras ramas y `Unir anexos` no se tocan. Si el anexo usa imágenes, el navegador las manda en JPEG.
 

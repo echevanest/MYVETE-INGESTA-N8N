@@ -30,3 +30,12 @@ Decidido por Marcelo el 2026-12-29. Vale para los módulos nuevos; los existente
   si un campo no se editó, conserva la sugerencia que el perfil ya tenía.
 - **PDF que no coincide** (paciente, especie o tutor): el aviso queda a la vista y no bloquea. Al enviar pregunta "¿Estás
   seguro?"; "Sí, enviar igual" manda todo, con el anexo. "Cancelar" no envía ni cambia nada.
+
+## Imágenes de ecocardiografía (`app.js`, Sección 8.a, 2026-12-30)
+
+- Al cargar el PDF de eco se extraen sus capturas en tamaño real. Se descartan logos y copias exactas.
+- Las casi iguales se agrupan y queda elegida la que tiene medidas; si empatan, la primera. El profesional puede quitar o incluir cualquiera antes de enviar.
+- **Parecido:** la imagen se divide en bloques de 40 px. Se cuenta qué parte de los bloques con contenido es igual en las dos, sin los rótulos que se repiten en el estudio. Límite: `ECO_UMBRAL_PARECIDO = 0.3` (medido en 7 PDF: misma captura, 0,40 o más; distintas, 0,20 o menos). Con menos de 3 imágenes, `ECO_UMBRAL_SIN_ROTULOS = 0.6`.
+- Los números salen solo del texto del PDF, nunca de la imagen.
+- Si el paciente no coincide, avisa en el panel y pregunta “¿Estás seguro?” al enviar, igual que presión.
+- El límite de 12 MB del envío suma eco, presión y EKG.

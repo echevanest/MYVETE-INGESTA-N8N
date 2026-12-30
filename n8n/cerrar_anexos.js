@@ -16,7 +16,7 @@ if (!json.union_ok && !json.union_error) {
 // Cada rama deja '<anexo>_paginas' si anexó o '<anexo>_error' si falló (y ya avisó).
 // Un anexo futuro se suma a esta lista.
 const pedidos = $('Webhook').first().json.body;
-const callados = [['bloques_presion', 'presion', 'presión arterial'], ['trazados_ekg', 'trazado', 'trazado EKG']]
+const callados = [['bloques_presion', 'presion', 'presión arterial'], ['trazados_ekg', 'trazado', 'trazado EKG'], ['imagenes_eco', 'eco', 'imágenes de eco']]
   .filter(([campo, clave]) => pedidos[campo]?.length && !json[`${clave}_paginas`] && !json[`${clave}_error`])
   .map(([, , nombre]) => nombre);
 // Sin PDF no se avisa acá: ya lo hace la verificación final.
