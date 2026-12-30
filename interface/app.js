@@ -177,8 +177,8 @@ esperarIdentificacionProfesional();
 // Marcelo el 28/07/2026: los valores numéricos de PERFILES_BASE vienen del
 // INFORME_CODE "Sección B" tal cual fueron entregados (no son un dato
 // clínico validado acá — quedan como punto de partida editable). PAM/PAD no
-// venían en ese informe, así que no se inventan: los perfiles solo precargan
-// fc/fr/pas, y PAM/PAD quedan en blanco para que el médico los cargue.
+// venían en ese informe, así que no se inventan. PAS/PAM/PAD de un perfil son
+// solo sugerencia (2026-12-30): FC, FR y anamnesis sí se cargan en el formulario.
 const PERFILES_BASE = {
   canino: [
     {
@@ -225,6 +225,7 @@ const CAMPOS_PERFIL = {
   pad: 'clinica-pad',
   anamnesis: 'consulta-anamnesis',
 };
+const CLAVES_PRESION = ['pas', 'pam', 'pad'];
 
 function obtenerPerfilesGuardados(especie) {
   try {
@@ -257,6 +258,8 @@ function obtenerPerfilesPorEspecie(especie) {
 function aplicarPerfil(perfil) {
   if (!perfil) return;
   Object.entries(perfil.valores || {}).forEach(([clave, valor]) => {
+    // La presión no se carga: queda como sugerencia (actualizarSugerenciasPresion).
+    if (CLAVES_PRESION.includes(clave)) return;
     const idCampo = CAMPOS_PERFIL[clave];
     const campo = idCampo && document.getElementById(idCampo);
     if (campo && valor !== undefined && valor !== null) campo.value = valor;
@@ -312,6 +315,7 @@ function seleccionarPerfil(perfilId) {
   if (!perfil) return;
   aplicarPerfil(perfil);
   perfilActivo = { id: perfil.id, especie };
+  actualizarSugerenciasPresion();
   if (selectPerfilesCompletos) selectPerfilesCompletos.value = perfil.id;
 }
 
@@ -319,6 +323,7 @@ if (selectPerfilesCompletos) {
   selectPerfilesCompletos.addEventListener('change', (evento) => {
     if (!evento.target.value) {
       perfilActivo = null;
+      actualizarSugerenciasPresion();
       return;
     }
     seleccionarPerfil(evento.target.value);
@@ -330,6 +335,13 @@ if (selectEspecie) {
     perfilActivo = null;
     renderizarPerfiles();
   });
+}
+
+// Valores del perfil seleccionado para la especie actual, o {}.
+function valoresPerfilActivo() {
+  const especie = especieActual();
+  if (!perfilActivo || perfilActivo.especie !== especie) return {};
+  return obtenerPerfilesPorEspecie(especie).find((p) => p.id === perfilActivo.id)?.valores || {};
 }
 
 function leerValoresFormularioParaPerfil() {
@@ -365,6 +377,8 @@ if (btnGuardarPerfil) {
     if (sobrescribir) {
       const guardados = obtenerPerfilesGuardados(especie);
       const indice = guardados.findIndex((p) => p.id === perfilActivo.id);
+      // Una presión sin editar sigue siendo sugerencia: el perfil conserva la que tenía.
+      CLAVES_PRESION.forEach((clave) => { valores[clave] ??= perfilSeleccionado.valores?.[clave]; });
       const perfilActualizado = { id: perfilActivo.id, etiqueta: perfilSeleccionado.etiqueta, valores };
       if (indice >= 0) guardados[indice] = perfilActualizado;
       else guardados.push(perfilActualizado);
@@ -765,6 +779,7 @@ function aplicarFiliacion(payload, origen) {
   if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
   if (typeof window.actualizarAvisosPacienteEKG === 'function') window.actualizarAvisosPacienteEKG();
+  if (typeof window.actualizarPresionFiliacion === 'function') window.actualizarPresionFiliacion();
 }
 
 // Recepción de filiación raspada por el Bookmarklet de MyVete (modo iframe, o
@@ -1088,6 +1103,12 @@ function consolidarPayloadFinal() {
     // Páginas de trazado (JPEG en base64) que n8n agrega al final del PDF del
     // informe, o null. No se guardan en ninguna tabla ni almacenamiento.
     trazados_ekg: leerTrazadosEKG(),
+    // Presión arterial (Sección 8.ter): la fila de la tabla `datos_presion`, o
+    // null. Es el único camino: examen_clinico no lleva PAS/PAM/PAD.
+    datos_presion: leerDatosPresion(),
+    // Bloque original del PDF de presión (JPEG en base64) que n8n agrega al final
+    // del informe, antes del trazado EKG, o null. No se guarda en ningún lado.
+    bloques_presion: leerBloquesPresion(),
   };
 }
 
@@ -1151,6 +1172,13 @@ if (btnSubmitFormulario) {
       return;
     }
 
+    const faltaPresion = pendientePresion();
+    if (faltaPresion) {
+      mostrarAviso(faltaPresion);
+      document.getElementById('zona-presion').scrollIntoView({ block: 'center' });
+      return;
+    }
+
     // 8.7h: un e-mail mal formado no se envía a n8n (el informe no podría
     // salir). Vacío sí se permite: tutor sin e-mail, informe sin mail.
     const campoEmailTutor = document.getElementById('tutor-email');
@@ -1175,6 +1203,10 @@ if (btnSubmitFormulario) {
       console.log('Payload consolidado (no enviado, sin webhook configurado):', consolidarPayloadFinal());
       return;
     }
+
+    // Segundo aviso si el PDF de presión parece de otro paciente: cancelar deja
+    // todo como está; confirmar envía, con el anexo incluido.
+    if (!(await confirmarPresion())) return;
 
     const payload = consolidarPayloadFinal();
     btnSubmitFormulario.disabled = true;
@@ -2325,31 +2357,38 @@ function alternarOmitirEKG() {
   document.getElementById('ekg-omitir').textContent = ekgOmitido ? 'Volver a incluir' : 'Omitir';
 }
 
-// Avisa si el PDF parece de otro paciente. No bloquea el envío, pero el trazado
-// (que puede llevar el nombre del otro animal) no se adjunta sin confirmación.
-function actualizarAvisosPacienteEKG() {
+// Compara el paciente de un PDF (EKG o presión) con la filiación. `difiere`: qué
+// no coincide, para el aviso. `motivo`: '' si no hace falta confirmar nada.
+function compararPacientePdf(datos) {
   const limpiar = (t) => normalizarTexto(t || '').replace(/[^a-z0-9]/g, '');
   const nombre = limpiar(document.getElementById('paciente-nombre').value);
   const especie = document.getElementById('paciente-especie').value;
   // El tutor puede venir como "Pérez, Juan": alcanza con una palabra en común.
   const palabras = (t) => normalizarTexto(t || '').split(/[^a-z0-9]+/).filter((p) => p.length > 2);
   const tutor = palabras(document.getElementById('tutor-nombre').value);
+  const tutorPdf = palabras(datos.pdf_tutor);
+  const delPdf = limpiar(datos.pdf_nombre);
+  const difiere = [];
+  if (nombre && delPdf && !nombre.includes(delPdf) && !delPdf.includes(nombre)) difiere.push(`el nombre (el PDF dice "${datos.pdf_nombre}")`);
+  if (['canino', 'felino'].includes(datos.pdf_especie) && especie && datos.pdf_especie !== especie) difiere.push(`la especie (el PDF dice "${datos.pdf_especie}")`);
+  if (tutor.length && tutorPdf.length && !tutorPdf.some((p) => tutor.includes(p))) difiere.push(`el tutor (el PDF dice "${datos.pdf_tutor}")`);
+  // Con el nombre de la filiación vacío no se puede comparar: también hay que confirmar.
+  const motivo = difiere.join('|') || (delPdf && !nombre ? SIN_NOMBRE_FILIACION : '');
+  return { nombre, difiere, motivo };
+}
+
+// Avisa si el PDF parece de otro paciente. No bloquea el envío, pero el trazado
+// (que puede llevar el nombre del otro animal) no se adjunta sin confirmación.
+function actualizarAvisosPacienteEKG() {
   estudiosEKG.forEach((estudio) => {
     const { datos, tarjeta } = estudio;
-    const tutorPdf = palabras(datos.pdf_tutor);
-    const delPdf = limpiar(datos.pdf_nombre);
-    const difiere = [];
-    if (nombre && delPdf && !nombre.includes(delPdf) && !delPdf.includes(nombre)) difiere.push(`el nombre (el PDF dice "${datos.pdf_nombre}")`);
-    if (['canino', 'felino'].includes(datos.pdf_especie) && especie && datos.pdf_especie !== especie) difiere.push(`la especie (el PDF dice "${datos.pdf_especie}")`);
-    if (tutor.length && tutorPdf.length && !tutorPdf.some((p) => tutor.includes(p))) difiere.push(`el tutor (el PDF dice "${datos.pdf_tutor}")`);
+    const { nombre, difiere, motivo } = compararPacientePdf(datos);
     const aviso = tarjeta.querySelector('.ekg-aviso-paciente');
     aviso.textContent = difiere.length
       ? `⚠️ No coincide ${difiere.join(' ni ')} con la filiación de esta consulta. Revisá que el PDF sea del animal correcto.`
       : '';
     aviso.hidden = difiere.length === 0;
-    // Con el nombre de la filiación vacío no se puede comparar: también hay que
-    // confirmar. La confirmación vale solo para ese paciente y esa diferencia.
-    const motivo = difiere.join('|') || (delPdf && !nombre ? SIN_NOMBRE_FILIACION : '');
+    // La confirmación vale solo para ese paciente y esa diferencia.
     if (motivo !== estudio.difiere || nombre !== estudio.comparadoCon) estudio.confirmado = false;
     estudio.difiere = motivo;
     estudio.comparadoCon = nombre;
@@ -2564,6 +2603,312 @@ if (inputEkgPdf) {
   });
   document.getElementById('paciente-especie').addEventListener('change', actualizarAutocompletadoEKG);
   document.getElementById('clinica-fc').addEventListener('input', actualizarAutocompletadoEKG);
+}
+
+// ---------------------------------------------------------------------------
+// 8.ter Presión arterial — PDF de InPulse + payload.datos_presion (2026-12-30)
+// ---------------------------------------------------------------------------
+// Una sola presión por atención, en Constantes fisiológicas. El PDF se lee en el
+// navegador: sus medias completan PAS/PAM/PAD (editables) y su bloque de
+// resultados viaja como imagen para el final del informe. No se leen ni se mandan
+// la fecha, la Ref, el método, los medicamentos ni las mediciones individuales.
+// tests/presion.test.mjs recorta el bloque entre los marcadores.
+
+// >>> PRESION-PURO
+// Sugerencias de la carga manual por especie. No son valores cargados.
+const SUGERENCIAS_PRESION = {
+  canino: { pas: 145, pam: 115, pad: 95 },
+  felino: { pas: 150, pam: 135, pad: 95 },
+};
+
+const PRESION_TITULO = /^(?:Informe de presi[óo]n|Relat[óo]rio de press[ãa]o) arterial$/i;
+const PRESION_ENCABEZADO = /^(?:Medici[óo]n|Aferi[çc][ãa]o)$/i;
+const PRESION_MEDIA = /^M[ée]dia$/i;
+const PRESION_SECCION = /^(?:Coment[áa]rios|Conclus(?:iones|i[óo]n|[õo]es))(?:\s|$)/i;
+
+// "214 ± 20 mmHg" -> [214, 20] ; "144 mmHg" (una sola medición) -> [144, null]
+function presionValor(celda) {
+  const m = String(celda || '').match(/^(\d+(?:[.,]\d+)?)(?:\s*±\s*(\d+(?:[.,]\d+)?))?\s*mmHg$/i);
+  const numero = (t) => (t == null ? null : Number(t.replace(',', '.')));
+  return m ? [numero(m[1]), numero(m[2])] : null;
+}
+
+// Texto de Comentarios o Conclusiones: al lado del título y en los renglones de
+// abajo. La firma se reconoce porque va corrida a la derecha.
+function presionSeccion(lineas, titulo) {
+  const inicio = lineas.findIndex((l) => titulo.test(l.texto));
+  if (inicio === -1) return null;
+  const texto = [lineas[inicio].texto.replace(PRESION_SECCION, '')];
+  for (const { x, texto: l } of lineas.slice(inicio + 1)) {
+    if (x > lineas[inicio].x + 80 || PRESION_SECCION.test(l)) break;
+    if (/^(?:CRMV\b|InPulse\b|Generado el\b|Gerado em\b|INPULSESIGNATURE|Firmado electr|\d+ ?\/ ?\d+$)/i.test(l)) break;
+    texto.push(l);
+  }
+  return texto.join('\n').replace(/\t/g, ' ').trim() || null;
+}
+
+// paginas: [[items de getTextContent], ...]. Devuelve { ok: true, datos, paciente }
+// o { ok: false, motivo }. `datos` lleva columnas de datos_presion; `paciente`
+// solo se usa para el aviso de no coincidencia y no sale del panel.
+function extraerDatosPresion(paginas) {
+  const lineas = paginas.flatMap(ekgLineasDePagina);
+  if (!lineas.length) return { ok: false, motivo: 'El PDF es una imagen, sin texto para leer. Cargá el archivo original que exporta el equipo o completá los valores a mano.' };
+  if (!lineas.some((l) => PRESION_TITULO.test(l.texto))) return { ok: false, motivo: 'No parece un informe de presión arterial de InPulse.' };
+
+  const encabezado = lineas.findIndex((l) => /^(?:Medici[óo]n|Aferi[çc][ãa]o)\t[^\t]*sist[óo]lica\t[^\t]*m[ée]dia\t[^\t]*diast[óo]lica$/i.test(l.texto));
+  const media = encabezado === -1 ? -1 : lineas.findIndex((l, i) => i > encabezado && PRESION_MEDIA.test(l.texto.split('\t')[0]));
+  const valores = media === -1 ? [] : lineas[media].texto.split('\t').slice(1).map(presionValor);
+  if (valores.length !== 3 || valores.includes(null)) return { ok: false, motivo: 'Es un informe de presión arterial, pero no se encontraron las tres medias.' };
+  const [pas, pam, pad] = valores;
+
+  const deEtiqueta = (regex) => {
+    const linea = lineas.slice(0, encabezado).find((l) => regex.test(l.texto));
+    return linea ? ekgTextoOVacio(linea.texto.replace(regex, '').replace(/\t/g, ' ')) : null;
+  };
+  // "ZULMITA, F, Gato, Siamés": nombre, sexo, especie y raza; pueden faltar partes.
+  const [nombre, ...resto] = (deEtiqueta(/^Paciente\s*:\s*/i) || '').split(',').map((p) => p.trim());
+  const abajo = lineas.slice(media + 1);
+  return {
+    ok: true,
+    datos: {
+      pas_media: pas[0], pam_media: pam[0], pad_media: pad[0],
+      pas_desvio: pas[1], pam_desvio: pam[1], pad_desvio: pad[1],
+      comentarios: presionSeccion(abajo, /^Coment[áa]rios(?:\s|$)/i),
+      conclusions: presionSeccion(abajo, /^Conclus(?:iones|i[óo]n|[õo]es)(?:\s|$)/i),
+    },
+    paciente: {
+      pdf_nombre: ekgTextoOVacio(nombre),
+      pdf_especie: resto.map(normalizarEspecie).find(Boolean) || null,
+      pdf_tutor: deEtiqueta(/^(?:Due[ñn]o|Tutor|Propietario)\s*:\s*/i),
+    },
+  };
+}
+
+// Recorte del bloque original, en puntos del PDF: { x, y, ancho, alto, curva }.
+// Va del encabezado de la tabla a la fila Media, o al pie de la curva si la hay.
+// imagenes: [[x, y, ancho, alto], ...]. null si la página no tiene la tabla.
+// La curva es una imagen en el diseño viejo y un dibujo con su rótulo en el nuevo.
+function presionCaja(items, imagenes, anchoPagina) {
+  const yDe = (regex, tope) => {
+    const item = items.find((i) => regex.test((i.str || '').trim()) && i.transform[5] < tope);
+    return item ? item.transform[5] : null;
+  };
+  const encabezado = yDe(PRESION_ENCABEZADO, Infinity);
+  const media = encabezado === null ? null : yDe(PRESION_MEDIA, encabezado);
+  if (media === null) return null;
+  const rotulo = yDe(/^(?:Presi[óo]n|Press[ãa]o) arterial \(mmHg\)$/i, media);
+  const imagen = imagenes.find(([, y, w, h]) => w > anchoPagina / 2 && y + h < media + 5);
+  let abajo = media;
+  if (rotulo !== null) abajo = rotulo;
+  else if (imagen) [, abajo] = imagen;
+  return { x: 30, y: abajo - 7, ancho: anchoPagina - 60, alto: encabezado + 10 - (abajo - 7), curva: rotulo !== null || Boolean(imagen) };
+}
+
+// Fila de datos_presion, o null si no hay nada cargado. campos: { pas, pam, pad }
+// tal como quedaron en el panel; datosPdf: lo leído del PDF, o null.
+function presionFila(campos, datosPdf) {
+  if (!datosPdf && [campos.pas, campos.pam, campos.pad].every((v) => v === null)) return null;
+  const { pas_desvio = null, pam_desvio = null, pad_desvio = null, comentarios = null, conclusions = null } = datosPdf || {};
+  return {
+    pas_media: campos.pas, pam_media: campos.pam, pad_media: campos.pad,
+    pas_desvio, pam_desvio, pad_desvio, comentarios, conclusions,
+  };
+}
+// <<< PRESION-PURO
+
+const CAMPOS_PRESION = { pas: 'clinica-pas', pam: 'clinica-pam', pad: 'clinica-pad' };
+// { datos, paciente, jpeg, curva, errorAnexo, previos }
+let presionPdf = null;
+let presionLeyendo = false;
+
+function hayPresionPdf() {
+  return presionPdf !== null;
+}
+
+function escribirCamposPresion(valores) {
+  for (const [clave, id] of Object.entries(CAMPOS_PRESION)) document.getElementById(id).value = valores[clave] ?? '';
+}
+
+function leerCamposPresion() {
+  return Object.fromEntries(Object.entries(CAMPOS_PRESION).map(([clave, id]) => [clave, leerEntero(id)]));
+}
+
+// Sugerencia de cada campo: la del perfil clínico elegido o, si no tiene, la de la especie.
+function actualizarSugerenciasPresion() {
+  const sugerencias = { ...SUGERENCIAS_PRESION[document.getElementById('paciente-especie').value] };
+  const perfil = valoresPerfilActivo();
+  CLAVES_PRESION.forEach((clave) => { sugerencias[clave] = perfil[clave] ?? sugerencias[clave]; });
+  for (const [clave, id] of Object.entries(CAMPOS_PRESION)) {
+    const campo = document.getElementById(id);
+    campo.dataset.referencia = sugerencias[clave] ?? '';
+    campo.placeholder = sugerencias[clave] ? `Ej: ${sugerencias[clave]}` : '';
+  }
+}
+
+// Aviso de no coincidencia con la filiación, o '' si no hay nada que avisar. Mismo
+// criterio y mismas palabras que el EKG (compararPacientePdf).
+function textoAvisoPresion() {
+  if (!presionPdf) return '';
+  const { difiere, motivo } = compararPacientePdf(presionPdf.paciente);
+  if (!motivo) return '';
+  return difiere.length
+    ? `⚠️ No coincide ${difiere.join(' ni ')} con la filiación de esta consulta. Revisá que el PDF sea del animal correcto.`
+    : '⚠️ Falta el nombre del paciente en la filiación: no se puede comparar con el PDF.';
+}
+
+function actualizarAvisosPresion() {
+  const aviso = document.getElementById('presion-aviso-paciente');
+  const estado = document.getElementById('presion-anexo-estado');
+  const miniatura = document.getElementById('presion-miniatura');
+  document.getElementById('presion-quitar').hidden = !presionPdf;
+  if (!presionPdf) {
+    [aviso, estado, miniatura].forEach((nodo) => { nodo.hidden = true; });
+    miniatura.removeAttribute('src');
+    return;
+  }
+  aviso.textContent = textoAvisoPresion();
+  aviso.hidden = !aviso.textContent;
+
+  const { jpeg, curva, errorAnexo } = presionPdf;
+  if (errorAnexo) estado.textContent = `⚠️ No se pudo preparar el anexo (${errorAnexo}). Las medias se guardan igual; el informe sale sin el anexo de presión.`;
+  else estado.textContent = `📎 Se anexa el bloque original del PDF al final del informe${curva ? '' : ' (este PDF no trae curva)'}.`;
+  estado.hidden = false;
+  miniatura.hidden = !jpeg;
+  if (jpeg) miniatura.src = `data:image/jpeg;base64,${jpeg}`;
+}
+
+// Con una no coincidencia, pregunta antes de enviar: true si se puede seguir. Es un
+// <dialog> y no window.confirm(): Chrome lo anula dentro del iframe de MyVete.
+function confirmarPresion() {
+  actualizarAvisosPresion(); // por si la filiación cambió sin evento
+  const aviso = textoAvisoPresion();
+  if (!aviso) return Promise.resolve(true);
+  const dialogo = document.getElementById('presion-dialogo');
+  document.getElementById('presion-dialogo-texto').textContent = aviso;
+  dialogo.returnValue = ''; // Escape cierra sin cambiarlo: cuenta como cancelar
+  dialogo.showModal();
+  return new Promise((resolver) => {
+    dialogo.addEventListener('close', () => resolver(dialogo.returnValue === 'enviar'), { once: true });
+  });
+}
+
+window.actualizarPresionFiliacion = () => {
+  actualizarSugerenciasPresion();
+  actualizarAvisosPresion();
+};
+
+// { jpeg, curva } del bloque de resultados del PDF.
+async function dibujarBloquePresion(archivo) {
+  const pdf = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
+  try {
+    for (let i = 1; i <= pdf.numPages; i += 1) {
+      const page = await pdf.getPage(i);
+      const { items } = await page.getTextContent();
+      const caja = presionCaja(items, await imagenesDePagina(page), page.getViewport({ scale: 1 }).width);
+      if (caja) return { jpeg: await dibujarTrazado(page, caja), curva: caja.curva };
+    }
+    throw new Error('no se encontró la tabla de mediciones');
+  } finally {
+    pdf.destroy();
+  }
+}
+
+// [[x, y, ancho, alto], ...] de las imágenes de una página, en puntos del PDF.
+async function imagenesDePagina(page) {
+  const { OPS, Util } = pdfjsLib;
+  const lista = await page.getOperatorList();
+  const imagenes = [];
+  const pila = [];
+  let matriz = [1, 0, 0, 1, 0, 0];
+  lista.fnArray.forEach((fn, i) => {
+    if (fn === OPS.save) pila.push(matriz);
+    else if (fn === OPS.restore) matriz = pila.pop() || matriz;
+    else if (fn === OPS.transform) matriz = Util.transform(matriz, lista.argsArray[i]);
+    else if (fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject) {
+      const [a, , , d, x, y] = matriz;
+      imagenes.push([Math.min(x, x + a), Math.min(y, y + d), Math.abs(a), Math.abs(d)]);
+    }
+  });
+  return imagenes;
+}
+
+function quitarPresionPdf() {
+  if (!presionPdf) return;
+  escribirCamposPresion(presionPdf.previos);
+  presionPdf = null;
+  document.getElementById('presion-pdf-log').hidden = true;
+  actualizarAvisosPresion();
+}
+
+// payload.datos_presion: las medias como quedaron en el panel y lo demás, del PDF.
+function leerDatosPresion() {
+  return presionFila(leerCamposPresion(), presionPdf && presionPdf.datos);
+}
+
+// payload.bloques_presion: [{ tipo: 'presion', jpeg }] o null.
+function leerBloquesPresion() {
+  if (!presionPdf || !presionPdf.jpeg) return null;
+  return [{ tipo: 'presion', jpeg: presionPdf.jpeg }];
+}
+
+// Motivo por el que todavía no se puede enviar, o null.
+function pendientePresion() {
+  if (presionLeyendo) return 'Todavía se está leyendo el PDF de presión arterial. Esperá un momento y volvé a enviar.';
+  const bloques = leerBloquesPresion();
+  return bloques && megasTrazado([...bloques, ...(leerTrazadosEKG() || [])]) > TRAZADO_MAX_MB
+    ? 'Los anexos de presión y electrocardiograma son demasiado pesados para un solo envío: quitá alguna página de trazado.'
+    : null;
+}
+
+const inputPresionPdf = document.getElementById('presion-pdf-input');
+if (inputPresionPdf) {
+  inputPresionPdf.addEventListener('change', async () => {
+    const [archivo] = inputPresionPdf.files || [];
+    if (!archivo) return;
+    const log = document.getElementById('presion-pdf-log');
+    const escribirLog = (txt) => { log.textContent = txt; log.hidden = false; };
+    if (typeof pdfjsLib === 'undefined') {
+      escribirLog('❌ PDF.js no cargó (revisá la conexión o los <script> de index.html).');
+      return;
+    }
+    presionLeyendo = true;
+    inputPresionPdf.disabled = true;
+    escribirLog('📄 Procesando PDF...');
+    try {
+      const paginas = await leerPaginasPdf(archivo);
+      const lectura = extraerDatosPresion(paginas);
+      if (!lectura.ok) {
+        const motivo = extraerDatosEKG(paginas).ok ? 'Es un electrocardiograma: cargalo en el bloque "Electrocardiograma".' : lectura.motivo;
+        escribirLog(`❌ ${archivo.name}: ${motivo} No se cambió nada.`);
+        return;
+      }
+      // Si falla el dibujo, las medias ya leídas no se pierden.
+      const anexo = await dibujarBloquePresion(archivo).catch((error) => ({ errorAnexo: error.message }));
+      const reemplaza = hayPresionPdf();
+      // Un segundo PDF reemplaza al primero; lo manual sigue siendo lo de antes de ambos.
+      const previos = reemplaza ? presionPdf.previos : leerCamposPresion();
+      const { datos, paciente } = lectura;
+      presionPdf = { datos, paciente, previos, ...anexo };
+      escribirCamposPresion({ pas: datos.pas_media, pam: datos.pam_media, pad: datos.pad_media });
+      const conDesvio = (media, desvio) => (desvio === null ? media : `${media} ± ${desvio}`);
+      const partes = [`✅ ${archivo.name}: PAS ${conDesvio(datos.pas_media, datos.pas_desvio)}, PAM ${conDesvio(datos.pam_media, datos.pam_desvio)}, PAD ${conDesvio(datos.pad_media, datos.pad_desvio)} mmHg. Revisá los datos antes de enviar.`];
+      if (reemplaza) partes.push('Reemplaza al PDF anterior.');
+      if (Object.values(previos).some((v) => v !== null)) partes.push('Los valores que habías escrito antes vuelven si tocás la ✕.');
+      escribirLog(partes.join('\n'));
+      actualizarAvisosPresion();
+    } catch (error) {
+      escribirLog(`❌ ${archivo.name}: no se pudo leer el PDF, puede estar dañado (${error.message}). No se cambió nada.`);
+    } finally {
+      presionLeyendo = false;
+      inputPresionPdf.disabled = false;
+      inputPresionPdf.value = ''; // permite volver a elegir el mismo archivo
+    }
+  });
+  document.getElementById('presion-quitar').addEventListener('click', quitarPresionPdf);
+  ['paciente-nombre', 'paciente-especie', 'tutor-nombre'].forEach((id) => {
+    document.getElementById(id).addEventListener('change', window.actualizarPresionFiliacion);
+  });
+  window.actualizarPresionFiliacion();
 }
 
 // ---------------------------------------------------------------------------
@@ -2852,7 +3197,8 @@ if (btnAgregarSoplo && listaSoplos && plantillaFilaSoplo) {
 // (FC, FR, PAS, PAM, PAD) parten de ese valor: vacío + ↑ = referencia + paso,
 // vacío + ↓ = referencia − paso. Con valor cargado, las flechas siguen siendo
 // las nativas. La referencia NO es un valor cargado: si el profesional no toca
-// el campo, viaja null.
+// el campo, viaja null. La de PAS/PAM/PAD depende de la especie (Sección 8.ter);
+// sin especie reconocida no hay referencia y las flechas son las nativas.
 const valorPrevioNumerico = new WeakMap();
 
 function pasoDesdeReferencia(campo, sentido) {
@@ -2869,7 +3215,7 @@ document.querySelectorAll('input[type="number"][data-referencia]').forEach((camp
 
   // Teclado: se intercepta antes de que el navegador dé el paso.
   campo.addEventListener('keydown', (evento) => {
-    if (campo.value !== '' || (evento.key !== 'ArrowUp' && evento.key !== 'ArrowDown')) return;
+    if (!campo.dataset.referencia || campo.value !== '' || (evento.key !== 'ArrowUp' && evento.key !== 'ArrowDown')) return;
     evento.preventDefault();
     campo.value = pasoDesdeReferencia(campo, evento.key === 'ArrowUp' ? 1 : -1);
     recordar();
@@ -2881,7 +3227,7 @@ document.querySelectorAll('input[type="number"][data-referencia]').forEach((camp
   // Desde vacío el navegador deja min + paso al subir y min al bajar.
   campo.addEventListener('input', (evento) => {
     const estabaVacio = valorPrevioNumerico.get(campo) === '';
-    if (estabaVacio && !evento.inputType && campo.value !== '') {
+    if (campo.dataset.referencia && estabaVacio && !evento.inputType && campo.value !== '') {
       const minimo = campo.min === '' ? 0 : Number(campo.min);
       campo.value = pasoDesdeReferencia(campo, Number(campo.value) > minimo ? 1 : -1);
     }
@@ -2948,9 +3294,6 @@ function leerExamenClinico() {
     auscultacion_pulmonar_amplitud: leerTexto('clinica-ausc-pulmonar-amplitud'),
     auscultacion_pulmonar_sltb: leerTexto('clinica-ausc-pulmonar-sltb'),
     auscultacion_cardiaca: checksAuscCardiaca().filter((check) => check.checked).map((check) => check.value),
-    pas: leerEntero('clinica-pas'),
-    pam: leerEntero('clinica-pam'),
-    pad: leerEntero('clinica-pad'),
     diagnostico: leerDiagnostico(),
     indicaciones: leerTexto('consulta-indicaciones'),
     // Interpretación diagnóstica (8.7b, Sección 10). leerInterpretacion es una

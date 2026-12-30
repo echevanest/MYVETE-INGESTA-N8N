@@ -91,6 +91,9 @@ Para una consulta de verificación, el mismo comando con
   `20261228_datos_ekg_qtc_ms.sql` y `20261228_datos_ekg_carga_manual.sql` se aplicaron por el conector MCP, porque el
   token no estaba cargado en la PC. La regla general no cambia. Misma excepción,
   por el mismo motivo, el 2026-12-29: `20261229_datos_ekg_biomedic.sql`.
+- **Misma excepción el 2026-12-30** (autorizada por Marcelo): `20261230_datos_presion.sql` (tabla
+  `datos_presion`, trigger de `actualizado_en`, RLS sin políticas). No copia las
+  presiones viejas de `atenciones_cardiologia` ni borra sus columnas.
 - Sin `read_only`, la consulta corre con un rol con permisos amplios: un
   `drop` o un `delete` sin `where` se ejecutan sin preguntar.
 - Esta vía **no registra la migración** en el historial de migraciones de

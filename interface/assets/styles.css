@@ -644,6 +644,27 @@ select.campo-frecuencia:focus {
   opacity: 0.3;
 }
 
+/* --- Presión arterial (app.js Sección 8.ter) ------------------------- */
+
+.presion-carga {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+}
+
+#presion-miniatura {
+  max-width: min(100%, 420px);
+  border: 1px solid #d8dde3;
+}
+
+#presion-dialogo {
+  max-width: 26rem;
+  border: 1px solid #d8dde3;
+  border-radius: 6px;
+}
+
 /* --- Dictado por voz (Sección B) ----------------------------------------- */
 
 .campo-con-dictado {

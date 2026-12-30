@@ -7,13 +7,29 @@ No contiene lógica del proyecto en sí — es el respaldo local de lo que vive 
 - Plantillas JSON exportadas de cada workflow (respaldo ante cambios o errores en la nube).
 - Notas de configuración de nodos que no queden claras solo con el JSON (credenciales referenciadas, nombres de hojas de cálculo, direcciones de correo de destino).
 
-## Estado actual (2026-12-29)
+## Estado actual (2026-12-30)
 
 | Workflow | ID | Estado | Rol |
 |---|---|---|---|
-| `MYVETE - Ingesta` | `lkOwTFmVTZu7EMoU` | `active: true` (v86) | Workflow principal, en producción (54 nodos, path `ingesta-filiacion`). Un `PUT` lo publica en el acto. |
+| `MYVETE - Ingesta` | `lkOwTFmVTZu7EMoU` | `active: true` (v87) | Workflow principal, en producción (69 nodos, path `ingesta-filiacion`). Un `PUT` lo publica en el acto. |
 | `MYVETE - Alta Profesional` | `MlEGaxt7k6H9SAfP` | `active: true` | Alta/upsert de profesionales (Sprint 7) + limpieza de la firma reemplazada (8.7d). |
 | `MYVETE - Ingesta (CORE) [BACKUP - NO TOCAR]` | `5gGWXOjY2BBOAfuw` | `active: false` | Backup histórico (8 nodos, path `ingesta-filiacion-v4`). **Ya no es producción** — las secciones de abajo que lo describen como activo son históricas. Sigue mandando `metricas`, columna que ya no existe: si se reactiva, su insert de atención falla. |
+
+### Anexos del informe: una rama por anexo y unión final (v87, 2026-12-30)
+
+Criterio general para todo anexo del informe, incluidas las futuras imágenes de ecocardiografía (todavía no implementadas).
+
+```
+Exportar PDF ─┬─ rama presión ─┐
+              └─ rama EKG ─────┴─ Juntar ramas de anexos → Unir anexos → Cerrar anexos → Drive, mail
+```
+
+- **Cada rama** parte del PDF exportado, tiene su nodo de anexado (`continueErrorOutput`), su nodo de recuperación y su alerta. No lee nada de las otras y entrega siempre un PDF: con su anexo, o el original si no hay o falló.
+- **`Juntar ramas de anexos`** (Merge, append) espera a todas. El número de entrada es el orden en el informe: 0 presión, 1 EKG.
+- **`Unir anexos`** (`unir_anexos.js`): n8n no tiene un nodo que una PDFs, así que lo hace este Code: toma lo que cada rama agregó al mismo PDF original y lo renumera. Solo entiende PDFs ampliados con `anexarPaginasJpeg`. Con un solo anexo, sale el PDF de esa rama sin cambios.
+- **`Cerrar anexos`** (`cerrar_anexos.js`) garantiza un único PDF hacia Drive y el mail. Si un nodo Code se corta por tiempo o memoria, n8n deja pasar su entrada por la salida normal, sin marcar error: este nodo lo detecta, conserva el anexo que haya y dispara `Alertar fallo unión de anexos`.
+
+Para sumar un anexo: su rama (copiando la de presión, con `<anexo>_paginas` / `<anexo>_error` en el JSON), una entrada más en `Juntar ramas de anexos`, y su línea en la lista de `Cerrar anexos`. Las otras ramas y `Unir anexos` no se tocan. Si el anexo usa imágenes, el navegador las manda en JPEG.
 
 ### `MYVETE - Ingesta` — Sub-fase 8.7s (2026-10-07)
 
@@ -216,6 +232,7 @@ Adaptado al payload nuevo del SPA (`body.examen_clinico`, ver `SPRINT-08-ESTADO.
 *   **`examen_clinico.anamnesis` vacía** *(v84, 2026-12-29)* — llega `null` si está vacía o solo tiene espacios. En ese caso `Preparar Datos para PDF` no imprime RESUMEN DE ANAMNESIS (nodo completo: `n8n/preparar_datos_pdf.anamnesis.js`) y el mensaje a `IA - Estructurar Anamnesis` pide el resumen vacío (`n8n/ia_anamnesis.propuesta.txt`, ya aplicado). La IA se llama igual: otros nodos leen su salida. Cambian solo esos 2 nodos. Versión `0ee6d4e9-8a5e-47f3-8c25-5ded45157982`; copia: `n8n/workflow_B.v84.json`; respaldo de la v83: `n8n/workflow_B.pre-anamnesis.json`.
 *   **`payload.trazados_ekg`** *(v85, 2026-12-29)* — `[{ tipo: 'recuadro' | 'trazado' | 'vfc', jpeg }]` (JPEG en base64) en el orden del informe, o `null`. `IF - ¿Trae trazado?` lo manda a `Anexar trazado EKG` (`n8n/anexar_trazado.js`), que agrega esas páginas al final del PDF exportado, antes de Drive y del mail. Si falla, sigue el PDF original y sale `Alertar fallo trazado`; si el nodo se cae entero, lo repone `Recuperar PDF sin trazado`. No se guarda en Supabase ni en Storage. El recuadro de Biomedic va siempre en hoja apaisada. Son 5 nodos nuevos; de los 49 de la v84 solo cambia `Preparar Datos para PDF` (`n8n/preparar_datos_pdf.v85.js`: la sección EKG ya no muestra la fecha del estudio, y el panel ya no manda `fecha_estudio` ni `hora_estudio`) y se redirige la salida de `Exportar PDF (autenticado)`. Versión `5aef73dc-c964-48ae-9550-fee401d280bc`; copia: `n8n/workflow_B.v85.json`; respaldo previo: `n8n/workflow_B.v84.json`. El panel limita el envío a 12 MB (se probaron 11,7 MB).
 *   **Final del informe** *(v86, 2026-12-29)* — se quitó la leyenda "Generado automaticamente por el sistema de ingesta MyVete.", que podía quedar sola en una hoja: el texto termina en la fecha al pie. Solo cambia `Preparar Datos para PDF` (`n8n/preparar_datos_pdf.v86.js`). Versión `1577d772-79b3-4fa2-92a8-3852b87e3eba`; copia: `n8n/workflow_B.v86.json`; respaldo previo: `n8n/workflow_B.v85.json`.
+*   **Presión arterial** *(v87, 2026-12-30)* — `payload.datos_presion` (objeto con `pas_media`, `pam_media`, `pad_media`, sus `_desvio`, `comentarios` y `conclusions`, o `null`) y `payload.bloques_presion` (`[{ tipo: 'presion', jpeg }]` o `null`). `examen_clinico` ya no lleva `pas`/`pam`/`pad`. `IF - ¿Trae presión?` → `Guardar Datos Presión` (upsert por `atencion_id` en `datos_presion`: una fila por atención), con alerta si falla. `IF - ¿Trae bloque de presión?` → `Anexar presión` (`n8n/anexar_presion.js`) agrega el bloque en su propia rama; la unión con la de EKG está en "Anexos del informe", más arriba. La imagen no se guarda. Son 15 nodos nuevos (69 en total); de los de la v86 cambian 2: `Insert Atención Cardiología` (no manda PAS/PAM/PAD) y `Preparar Datos para PDF` (`n8n/preparar_datos_pdf.v87.js`, lee la presión de `datos_presion`). Los nodos de EKG son idénticos a los de la v86: solo cambia a dónde van sus salidas. El cuerpo del PUT es `n8n/workflow_B.v87.json` y se arma con `node n8n/armar_v87.mjs`. Respaldo: `n8n/workflow_B.v86.json`, idéntico a la versión viva hasta el PUT. Versión publicada: `107616b1-feae-432d-b025-9c55e3e57865`.
 *   **`payload.bloque_ekg`** *(2026-09-08)* — el SPA unificó el bloque de estudios y ahora manda los 4 campos de electrocardiograma en `body.bloque_ekg` (la tabla eco no tiene columnas EKG). **Ningún nodo lo consume todavía**, igual que pasaba con el viejo `body.bloque_metrico` (que el SPA ya no emite).
 
 ~~Discrepancia activeVersion vs top-level nodes~~ — resuelta: se confirmó por API que ambas coinciden hoy (`versionCounter: 10`, activa, con los 3 nodos Supabase en ambos bloques). El dump local viejo estaba desactualizado.

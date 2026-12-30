@@ -18,3 +18,15 @@ Decidido por Marcelo el 2026-12-29. Vale para los módulos nuevos; los existente
   Velocidad 25 mm/seg en ambos. Sin especie reconocida, posición y ritmo quedan vacíos.
 - **PDF y carga manual son excluyentes.** Con PDF se deshabilitan los datos del registro que el PDF no trae.
 - **Omitir:** no se guarda la fila ni sale la sección en el informe.
+
+## Aplicado en la presión arterial (`app.js`, Sección 8.ter, 2026-12-30)
+
+- **PDF de InPulse:** sus medias reemplazan lo que haya en PAS/PAM/PAD y se pueden editar. Se guarda lo que quede.
+- **✕:** quita todo lo que vino del PDF, aun editado, y devuelve lo escrito a mano antes de cargarlo.
+- **Sugerencias sin PDF:** canino 145/115/95, felino 150/135/95. Excepción a la regla de "se da por aceptado": acá
+  no son valores cargados; si no se editan, no se guardan ni salen en el informe.
+- **Perfiles clínicos:** su PAS/PAM/PAD se muestra como sugerencia, en lugar de la de la especie; lo que el perfil no
+  trae sigue con la de la especie. Nunca se carga como valor. "Guardar perfil" guarda lo editado en el formulario y,
+  si un campo no se editó, conserva la sugerencia que el perfil ya tenía.
+- **PDF que no coincide** (paciente, especie o tutor): el aviso queda a la vista y no bloquea. Al enviar pregunta "¿Estás
+  seguro?"; "Sí, enviar igual" manda todo, con el anexo. "Cancelar" no envía ni cambia nada.

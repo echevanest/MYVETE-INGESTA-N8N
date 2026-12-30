@@ -198,8 +198,8 @@
            clinica-fr se conservan porque los usan los perfiles clínicos
            (CAMPOS_PERFIL en app.js). data-referencia (8.7e): valor del que
            parten las flechas ↑↓ cuando el campo está vacío (app.js Sección 9);
-           no es un valor cargado. La presión arterial no tiene default: un
-           valor no medido no debe salir en el informe. -->
+           no es un valor cargado. En PAS/PAM/PAD la referencia y el "Ej:"
+           cambian con la especie; si no se editan, no se guardan ni se informan. -->
       <h3 class="subtitulo-examen">Constantes fisiológicas</h3>
       <div class="grid-constantes">
         <label class="campo-label">
@@ -216,16 +216,40 @@
         </label>
         <label class="campo-label">
           PAS (mmHg)
-          <input type="number" id="clinica-pas" class="input-control" min="0" step="1" inputmode="numeric" placeholder="Ej: 120" data-referencia="120" />
+          <input type="number" id="clinica-pas" class="input-control" min="0" step="1" inputmode="numeric" placeholder="Ej: 145" data-referencia="145" />
         </label>
         <label class="campo-label">
           PAM (mmHg)
-          <input type="number" id="clinica-pam" class="input-control" min="0" step="1" inputmode="numeric" placeholder="Ej: 90" data-referencia="90" />
+          <input type="number" id="clinica-pam" class="input-control" min="0" step="1" inputmode="numeric" placeholder="Ej: 115" data-referencia="115" />
         </label>
         <label class="campo-label">
           PAD (mmHg)
-          <input type="number" id="clinica-pad" class="input-control" min="0" step="1" inputmode="numeric" placeholder="Ej: 70" data-referencia="70" />
+          <input type="number" id="clinica-pad" class="input-control" min="0" step="1" inputmode="numeric" placeholder="Ej: 95" data-referencia="95" />
         </label>
+        <!-- Presión arterial (app.js Sección 8.ter): PDF de InPulse que completa
+             PAS/PAM/PAD. Una sola ✕, visible con un PDF cargado: quita todo lo
+             que vino de él y devuelve lo escrito a mano antes. -->
+        <div id="zona-presion" class="campo-ancho">
+          <div class="presion-carga">
+            <label for="presion-pdf-input">PDF de presión arterial (InPulse)</label>
+            <input type="file" id="presion-pdf-input" accept=".pdf" />
+            <button type="button" id="presion-quitar" class="btn-icono btn-eliminar" title="Quitar el PDF de presión" aria-label="Quitar el PDF de presión" hidden>✕</button>
+          </div>
+          <pre id="presion-pdf-log" class="eco-pdf-log" role="status" hidden></pre>
+          <p id="presion-aviso-paciente" class="campo-aviso" role="status" hidden></p>
+          <p id="presion-anexo-estado" class="ekg-trazado-estado" role="status" hidden></p>
+          <img id="presion-miniatura" alt="Bloque de presión arterial que se anexa al informe" hidden />
+          <!-- Segundo aviso, al enviar con un PDF que no coincide con la filiación. -->
+          <dialog id="presion-dialogo" aria-labelledby="presion-dialogo-titulo">
+            <form method="dialog">
+              <h3 id="presion-dialogo-titulo">¿Estás seguro?</h3>
+              <p id="presion-dialogo-texto" class="campo-aviso"></p>
+              <p>Si seguís, la consulta se envía con este PDF de presión arterial.</p>
+              <button value="cancelar" class="btn btn-secundario" autofocus>Cancelar</button>
+              <button value="enviar" class="btn btn-secundario">Sí, enviar igual</button>
+            </form>
+          </dialog>
+        </div>
         <label class="campo-label">
           Mucosas
           <select id="clinica-mucosas" class="input-control" data-catalogo="mucosas"></select>

@@ -135,7 +135,9 @@ PASO 2 — Durante la consulta
      - Auscultación cardíaca: se pueden marcar varias opciones; "Normal"
        excluye a las demás. Si cargás soplos queda vacía, salvo que la
        marques vos.
-     - PAS / PAM / PAD (sin valor inicial, se cargan a mano).
+     - PAS / PAM / PAD: a mano, o con el PDF de presión de InPulse, que los
+       completa. El "Ej:" es una sugerencia según la especie: si no escribís
+       nada, no se guarda ni sale en el informe. La ✕ quita el PDF. (v87)
   2. IMPORTANTE: casi todos los desplegables vienen con un valor inicial
      (el del paciente típico de consultorio, mayormente nervioso: por
      ejemplo Sensorio "Excitación", FR "Eupneico"). Ese valor SALE EN EL
@@ -562,7 +564,8 @@ orden de ejecución.
     - Firma como imagen: insertInlineImage con `firma_url`.
     - Sección "MOTIVO DE LA CONSULTA" (Sprint 8.0).
     - "CONSTANTES FISIOLOGICAS" solo desde el SPA (FC, FR + tipo,
-      PAS/PAM/PAD, mucosas); la IA ya no es fuente.
+      PAS/PAM/PAD, mucosas); la IA ya no es fuente. Con PDF de presión, su
+      bloque original va al final, antes del trazado EKG (v87).
     - Sección "EXAMEN CLÍNICO" (Sprint 8.0): sensorio, pulso femoral,
       reflejo tusígeno, hidratación, TLLC, sucusión, auscultación
       pulmonar, auscultación cardíaca y soplos en formato
@@ -623,11 +626,12 @@ orden de ejecución.
     "auscultacion_pulmonar_patron", "auscultacion_pulmonar_amplitud",
     "auscultacion_pulmonar_sltb",           (texto visible | null)
     "auscultacion_cardiaca": [ "..." ],     (array, [] si vacío)
-    "pas", "pam", "pad",                    (integer | null)
     "diagnostico", "indicaciones"           (texto | null)
   },
   "medicacion": [...],
   "datos_ecocardiografia": {...} | null,
+  "datos_presion": {...} | null,           (v87; medias, desvíos y textos)
+  "bloques_presion": [ { "tipo", "jpeg" } ] | null,   (v87)
   "bloque_ekg": {...}
 }
 
@@ -663,7 +667,9 @@ TABLA atenciones_cardiologia:
     tllc, sucusion, auscultacion_pulmonar_patron,
     auscultacion_pulmonar_amplitud, auscultacion_pulmonar_sltb,
     fr_tipo: text (texto visible del desplegable, con tildes)
-  - fc_numero, fr_numero, pas, pam, pad: integer
+  - fc_numero, fr_numero: integer
+  - pas, pam, pad: integer. DEPRECADAS desde la v87: ver datos_presion
+    (una fila por atención).
   - auscultacion_cardiaca: jsonb (array de textos)
   - soplos: jsonb (array de {momento, foco, intensidad, orden})
   (Eliminadas en el Sprint 8.0: metricas, updated_at. El motivo de la

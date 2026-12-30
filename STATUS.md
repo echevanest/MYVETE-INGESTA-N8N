@@ -562,3 +562,6 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
 5. **Implementación de la Sección C en SPA (Estudios Complementarios):** Maquetado de métricas de Ecocardiograma, Electrocardiograma y Observaciones de Estudios en `index.html` y `app.js`.
 6. **Sincronización de Handshake (`PostMessage`):** Protocolo de confirmación de carga de la ventana flotante con el Bookmarklet de MyVete (Sección 5 de `INFORME-ARQUITECTURA-MYVETE-V2.7.md`).
 7. **Control de Versiones (Git):** resuelto — archivo de conflicto de sincronización eliminado, cambios de V4.9 consolidados en el commit `762454b`. Falta confirmar remoto (todavía no configurado/pusheado).
+8. **Presión arterial — textos del PDF (2026-12-30):** `comentarios` y `conclusions` se guardan en `datos_presion` y no se muestran. Unificarlos en una sección de interpretación diagnóstica (o similar) del informe.
+9. **Presión arterial — sugerencias (2026-12-30):** definir PAS/PAM/PAD para especies distintas de canino y felino, o cuando falta la especie. Hoy quedan sin sugerencia.
+10. **Presión arterial — columnas viejas (2026-12-30):** eliminar `pas`/`pam`/`pad` de `atenciones_cardiologia` después de verificar la v87, con respaldo y autorización. Las 8 atenciones con valores ahí son de prueba: no se copian y se limpian al final del proyecto (decisión de Marcelo, 2026-12-30).
