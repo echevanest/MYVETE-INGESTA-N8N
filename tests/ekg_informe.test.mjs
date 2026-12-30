@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const leer = (ruta) => readFileSync(new URL(ruta, import.meta.url), 'utf8');
-const nodo = leer('../n8n/preparar_datos_pdf.v85.js');
+const nodo = leer('../n8n/preparar_datos_pdf.v86.js');
 const correr = (codigo, body) => {
   const nodos = { Webhook: { body }, 'IA - Estructurar Anamnesis': {} };
   return new Function('$', codigo)((nombre) => ({ item: { json: nodos[nombre] } }))[0].json;
@@ -17,6 +17,8 @@ const base = {
   examen_clinico: { diagnostico: 'Sin hallazgos', acvim_estadio: 'A' },
 };
 const L = '-'.repeat(56);
+// Cerraba el informe hasta la v85.
+const LEYENDA_VIEJA = `\n\n${L}\nGenerado automaticamente por el sistema de ingesta MyVete.\n`;
 const seccion = (datosEkg) => {
   const t = correr(nodo, { ...base, datos_ekg: datosEkg }).doc_content;
   const i = t.indexOf('ELECTROCARDIOGRAMA\n');
@@ -27,12 +29,14 @@ test('el nodo lleva la misma sección que n8n/seccion_ekg.js', () => {
   assert.ok(nodo.includes(leer('../n8n/seccion_ekg.js')));
 });
 
-test('sin EKG el informe es idéntico al del nodo anterior (v81)', () => {
+test('sin EKG el informe es idéntico al del nodo anterior (v81), salvo la leyenda final', () => {
   const v81 = JSON.parse(leer('../n8n/workflow_B.post-ekg.json')).nodes
     .find((n) => n.name === 'Preparar Datos para PDF').parameters.jsCode;
   for (const datosEkg of [null, undefined, [], [{ principal: true, diagnostico: null, desnivel_st: false }]]) {
     const body = { ...base, datos_ekg: datosEkg };
-    assert.deepEqual(correr(nodo, body), correr(v81, body));
+    const nuevo = correr(nodo, body);
+    const doc_content = nuevo.doc_content + LEYENDA_VIEJA;
+    assert.deepEqual({ ...nuevo, doc_content, doc_content_length: doc_content.length }, correr(v81, body));
   }
 });
 
@@ -74,6 +78,12 @@ test('firma_index sigue apuntando a la línea de la firma', () => {
   const r = correr(nodo, { ...base, datos_ekg: [{ principal: true, diagnostico: 'a\u0001\uE000b\r\nc' }] });
   assert.ok(r.doc_content.includes('Diagnóstico: ab\nc\n'));
   assert.ok(r.doc_content.slice(r.firma_index - 1).startsWith('\t\t\t\tFecha: '));
+});
+
+test('v86: el informe termina en la fecha, con y sin profesional', () => {
+  for (const profesional of [base.profesional, {}]) {
+    assert.match(correr(nodo, { ...base, profesional }).doc_content, /\tFecha: \d{2}\/\d{2}\/\d{4}$/);
+  }
 });
 
 test('v84: sin anamnesis no sale RESUMEN DE ANAMNESIS, diga lo que diga la IA; con anamnesis sí', () => {

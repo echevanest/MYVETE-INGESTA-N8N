@@ -77,7 +77,7 @@ const CASOS = [
 
 for (const [nombre, ruta] of [
   ['SPA (app.js)', '../interface/app.js'],
-  ['n8n (Preparar Datos para PDF)', '../n8n/preparar_datos_pdf.v85.js'],
+  ['n8n (Preparar Datos para PDF)', '../n8n/preparar_datos_pdf.v86.js'],
   ['n8n (Upsert Tutor)', '../n8n/upsert_tutor.8.7s.js'],
 ]) {
   const revisarEmail = cargar(ruta);
@@ -91,6 +91,6 @@ for (const [nombre, ruta] of [
 }
 
 test('las copias de n8n son idénticas a la del SPA', () => {
-  assert.equal(recortar('../n8n/preparar_datos_pdf.v85.js'), recortar('../interface/app.js'));
+  assert.equal(recortar('../n8n/preparar_datos_pdf.v86.js'), recortar('../interface/app.js'));
   assert.equal(recortar('../n8n/upsert_tutor.8.7s.js'), recortar('../interface/app.js'));
 });
