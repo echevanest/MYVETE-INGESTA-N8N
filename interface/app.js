@@ -1433,8 +1433,11 @@ const MAPEO_EXTRACCION_PDF = [
     regex: /\b(?:FE|EF)\s*\(?\s*Simpson\s*\)?\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(%)?/i, unidad: '%' },
   { columna: 'ai_lineal', siglas: ['Diámetro AI', 'Diametro AI', 'AI', 'LA'],
     regex: /\b(?:Di[áa]metro\s+AI|AI|LA)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(mm|cm)?/i, unidad: 'mm' },
-  { columna: 'ao_lineal', siglas: ['Ao Diam', 'Diámetro aorta', 'Diametro aorta', 'Ao'],
-    regex: /\b(?:Ao\s?Diam|Di[áa]metro\s+aorta|Ao)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(mm|cm)?/i, unidad: 'mm' },
+  // Solo el diámetro: ni un cociente ("LA/Ao 1.06", "LA Diam/Ao Diam : 1.63") ni una
+  // velocidad ("Vmax Ao: 1 m/s"). Sin `siglas`: el respaldo no distingue esos casos, y
+  // un campo vacío es mejor que un cociente guardado como milímetros.
+  { columna: 'ao_lineal', siglas: [],
+    regex: /(?:^|[^\/\s])\s*\b(?:Di[áa]metro\s+aorta|Ao(?:\s+Root)?(?:\s+Diam)?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)(?!\d|[.,]\d|\s*(?:c?m\/s|mmHg|%))\s*(mm|cm)?/i, unidad: 'mm' },
   { columna: 'ai_ao_lineal', siglas: ['AI/Ao', 'LA/Ao'],
     regex: /\b(?:AI\s*\/\s*Ao|LA\s*\/\s*Ao|Relaci[óo]n\s+AI\s*\/?\s*Ao)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i, unidad: null },
   // "E Vel VM" = formato Mindray (FORMATOS-ECO.md §2.1), en cm/s.

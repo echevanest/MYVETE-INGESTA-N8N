@@ -355,6 +355,27 @@ test('Parser: lineales en mm; convierte desde cm', () => {
   assert.equal(extraerDatosEcocardiografia('DIVIs:1.2cm').dvs, 12);
 });
 
+// --- Parser: aorta (2026-12-31) --------------------------------------------------
+test('Parser: la aorta es el diámetro, nunca el cociente AI/Ao', () => {
+  const ao = (texto) => extraerDatosEcocardiografia(texto).ao_lineal;
+  // M-Teich: los dos cocientes vienen antes que el diámetro.
+  assert.equal(ao('LA Diam : 3.05 cm   LA Diam/Ao Diam : 1.63   Ao Diam/LA Diam : 0.61  AO AO  Ao Diam : 1.87 cm'), 18.7);
+  // Vinno: varios espacios, valor repetido y unidad después de "Fin".
+  assert.equal(ao('Ao   Diam   23.51   23.51   Fin   mm  LA   Diam   24.96   24.96   Fin   mm  LA/Ao   1.06'), 23.51);
+  // Mindray, en cm y en mm, con AI/Ao y Ao/AI.
+  assert.equal(ao('AI/Ao(2D)  Diámetro AI: 2.33cm Diámetro aorta: 1.28cm AI/Ao: 1.82'), 12.8);
+  assert.equal(ao('Ao/AI(2D)  Diámetro AI: 21.9mm Diámetro aorta: 17.7mm  Ao/AI: 0.81'), 17.7);
+  // Cube/Teich y "Ao" suelto con coma decimal.
+  assert.equal(ao('LA/Ao: 1.40  Ao Root Diam: 15.2mm'), 15.2);
+  assert.equal(ao('AI/Ao   1,09  Ao   2,77 cm  AI   3,02 cm'), 27.7);
+  // Sin diámetro en el PDF, el campo queda vacío.
+  for (const texto of ['Relacion AI/Ao: 1.8', 'AI / Ao 1.8', 'LA/Ao   1.06', 'LA Diam / Ao Diam : 1.63', 'Vmax Ao: 1 m/s', 'Vmax Ao 120.5 cm/s', 'Gradiente Ao: 12 mmHg']) {
+    assert.equal(ao(texto), null, texto);
+  }
+  // El cociente sigue yendo a su propio campo.
+  assert.equal(extraerDatosEcocardiografia('LA/Ao   1.06').ai_ao_lineal, 1.06);
+});
+
 // --- Índices: entran mm, se calcula en cm ---------------------------------------
 test('Índices: Cornell, Devereux, MVCF y EPR con lineales en mm', () => {
   const peso = 7.5;
