@@ -1513,6 +1513,13 @@ function extraerDatosEcocardiografia(texto) {
   }
   return resultados;
 }
+
+// Algunos equipos exportan el eco y el electrocardiograma en un mismo PDF: si hay
+// al menos dos medidas lineales de eco, no es un EKG solo.
+const COLUMNAS_FIRMA_ECO = ['sivd', 'sivs', 'dvid', 'dvs', 'ppvid', 'ppvis', 'ai_lineal', 'ao_lineal'];
+function ecoTraeMedidas(datos) {
+  return COLUMNAS_FIRMA_ECO.filter((columna) => datos[columna] != null).length >= 2;
+}
 // <<< PARSER-ECO-PURO
 
 // Vuelca lo extraído en los inputs #eco-<columna> (solo los no-null que tengan
@@ -1823,7 +1830,12 @@ if (inputEcoPdf) {
     input.disabled = true;
     try {
       const paginas = await leerPaginasPdf(archivo);
-      if (extraerDatosEKG(paginas).ok) {
+      const textoCompleto = paginas
+        .map((items, i) => `\n--- PÁGINA ${i + 1} ---\n${items.map((it) => it.str).join(' ')}`)
+        .join('');
+      const datos = extraerDatosEcocardiografia(textoCompleto);
+      const traeEKG = extraerDatosEKG(paginas).ok;
+      if (traeEKG && !ecoTraeMedidas(datos)) {
         escribirLog('⚠️ Este PDF es un electrocardiograma: cargalo en el bloque "Electrocardiograma", acá abajo. No se completó nada.');
         return;
       }
@@ -1831,18 +1843,17 @@ if (inputEcoPdf) {
         escribirLog('⚠️ Este PDF es un informe de presión arterial: cargalo en "Constantes fisiológicas". No se completó nada.');
         return;
       }
-      const textoCompleto = paginas
-        .map((items, i) => `\n--- PÁGINA ${i + 1} ---\n${items.map((it) => it.str).join(' ')}`)
-        .join('');
 
-      const datos = extraerDatosEcocardiografia(textoCompleto);
       const llenos = autollenarCamposEco(datos);
       const indices = recalcularIndicesEcoDesdeFormulario();
       if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
 
       // El log lista SOLO lo que se pudo autollenar / calcular (2026-09-08): los
       // campos que el PDF no trae ya no aparecen como ruido.
-      let resumen = `📊 ${llenos} campo(s) autollenado(s) desde el PDF. Revisá y corregí directamente en cada campo; "Mostrar campos vacíos" muestra los que el PDF no trajo.\n\n`;
+      let resumen = traeEKG
+        ? 'ℹ️ Este PDF también trae un electrocardiograma: para cargarlo, subí el mismo archivo en el bloque "Electrocardiograma", acá abajo.\n\n'
+        : '';
+      resumen += `📊 ${llenos} campo(s) autollenado(s) desde el PDF. Revisá y corregí directamente en cada campo; "Mostrar campos vacíos" muestra los que el PDF no trajo.\n\n`;
       const extraidos = Object.entries(datos).filter(([, valor]) => valor != null);
       if (extraidos.length) {
         resumen += 'Campos extraídos del PDF:\n';

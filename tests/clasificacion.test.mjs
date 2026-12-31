@@ -28,7 +28,7 @@ vm.runInContext(recortar('INDICES-ECO-PUROS'), contexto);
 vm.runInContext(recortar('CLASIFICACION-PURA'), contexto);
 const {
   calcularACVIM, calcularMINE2, calcularHP, calcularClasificaciones,
-  evaluarSignosHP, detectarAscitis, extraerDatosEcocardiografia, calcularIndicesEco, r2,
+  evaluarSignosHP, detectarAscitis, extraerDatosEcocardiografia, ecoTraeMedidas, calcularIndicesEco, r2,
 } = contexto;
 
 // ctx base: perro con soplo mitral, sin datos.
@@ -390,4 +390,12 @@ test('Índices: sin peso no hay índices por peso, pero sí masa y EPR', () => {
   assert.equal(r.dvid_indexado, undefined);
   assert.ok(r.masa_vi > 0);
   assert.ok(r.epr > 0);
+});
+
+test('PDF con eco y EKG juntos: se reconoce el eco; un EKG solo no pasa por eco', () => {
+  const ekg = 'Informe de Electrocardiograma Identificación FC promedio : 97bpm Duración de P : 36ms Eje P : 79° Intervalo PR : 76ms Duración del QRS : 52ms Amplitud de R : 1.28mV Intervalo de QT : 198ms Desnivel ST : -0.12mV aVF D2 aVL';
+  assert.equal(ecoTraeMedidas(extraerDatosEcocardiografia(ekg)), false);
+  const eco = 'SIVd: 0.70cm SIVs: 1.10cm DIVId: 2.50cm DIVIs: 1.40cm';
+  assert.equal(ecoTraeMedidas(extraerDatosEcocardiografia(`${eco} ${ekg}`)), true);
+  assert.equal(ecoTraeMedidas(extraerDatosEcocardiografia('DIVId: 2.50cm')), false, 'una sola coincidencia no alcanza');
 });
