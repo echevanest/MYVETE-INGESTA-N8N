@@ -1,10 +1,47 @@
 // Nodo 'Anexar presión' (2026-12-30). Agrega al final del PDF exportado de Google
-// Docs el bloque de payload.bloques_presion (JPEG en base64). Es una rama propia: no
+// Docs el bloque de payload.bloques_presion (PNG o JPEG en base64). Es una rama propia: no
 // depende de la de EKG; las junta 'Unir anexos'. No se guarda en ningún lado. Si
 // algo falla, esta rama entrega el PDF original con json.presion_error.
 
 // Copia textual del bloque de n8n/anexar_trazado.js (tests/presion_n8n.test.mjs).
 // >>> ANEXAR-PURO
+// Imagen de un anexo, lista para el PDF: { ancho, alto, dic, bytes }. Acepta JPEG a
+// color y PNG con paleta de hasta 256 colores (sin pérdida: sus datos ya vienen
+// comprimidos como los pide el PDF, así que no hace falta descomprimirlos).
+function leerImagenAnexo({ jpeg, png }) {
+  const j = Buffer.from(String(png || jpeg || ''), 'base64');
+  if (png) {
+    if (j.length < 57 || j.toString('latin1', 0, 8) !== '\x89PNG\r\n\x1a\n' || j.toString('latin1', j.length - 8, j.length - 4) !== 'IEND') throw new Error('una imagen llegó incompleta o no es PNG');
+    const [ancho, alto, bits] = [j.readUInt32BE(16), j.readUInt32BE(20), j[24]];
+    if (!ancho || !alto || j[25] !== 3 || bits > 8 || j[28] !== 0) throw new Error('una imagen PNG no trae paleta de colores');
+    let paleta = null;
+    const datos = [];
+    for (let i = 8; i + 12 <= j.length; i += 12 + j.readUInt32BE(i)) {
+      const tipo = j.toString('latin1', i + 4, i + 8);
+      const contenido = j.subarray(i + 8, i + 8 + j.readUInt32BE(i));
+      if (tipo === 'PLTE') paleta = contenido;
+      if (tipo === 'IDAT') datos.push(contenido);
+    }
+    if (!paleta || !datos.length) throw new Error('una imagen PNG llegó sin paleta o sin datos');
+    return {
+      ancho, alto, bytes: Buffer.concat(datos),
+      dic: `/ColorSpace[/Indexed/DeviceRGB ${paleta.length / 3 - 1}<${paleta.toString('hex')}>]/BitsPerComponent ${bits}/Filter/FlateDecode/DecodeParms<</Predictor 15/Colors 1/BitsPerComponent ${bits}/Columns ${ancho}>>`,
+    };
+  }
+  if (j.length < 4 || j.readUInt16BE(0) !== 0xffd8 || j.readUInt16BE(j.length - 2) !== 0xffd9) throw new Error('una imagen llegó incompleta o no es JPEG');
+  let ancho = 0;
+  let alto = 0;
+  for (let i = 2; i + 9 < j.length && !ancho; i += 2 + j.readUInt16BE(i + 2)) {
+    if (j[i + 1] >= 0xc0 && j[i + 1] <= 0xc2) {
+      if (j[i + 9] !== 3) throw new Error('una imagen no es a color');
+      alto = j.readUInt16BE(i + 5);
+      ancho = j.readUInt16BE(i + 7);
+    }
+  }
+  if (!ancho || !alto) throw new Error('una imagen no informa su tamaño');
+  return { ancho, alto, dic: '/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode', bytes: j };
+}
+
 // Actualización incremental de PDF: los bytes originales quedan intactos y se
 // agregan atrás los objetos nuevos, el árbol de páginas corregido y otra tabla xref.
 function anexarPaginasJpeg(pdf, paginas) {
@@ -52,31 +89,28 @@ function anexarPaginasJpeg(pdf, paginas) {
     });
   };
 
-  const nuevas = paginas.map(({ tipo, jpeg }) => {
-    const j = Buffer.from(String(jpeg || ''), 'base64');
-    if (j.length < 4 || j.readUInt16BE(0) !== 0xffd8 || j.readUInt16BE(j.length - 2) !== 0xffd9) throw new Error('una imagen llegó incompleta o no es JPEG');
-    let ancho = 0;
-    let alto = 0;
-    for (let i = 2; i + 9 < j.length && !ancho; i += 2 + j.readUInt16BE(i + 2)) {
-      if (j[i + 1] >= 0xc0 && j[i + 1] <= 0xc2) {
-        if (j[i + 9] !== 3) throw new Error('una imagen no es a color');
-        alto = j.readUInt16BE(i + 5);
-        ancho = j.readUInt16BE(i + 7);
-      }
-    }
-    if (!ancho || !alto) throw new Error('una imagen no informa su tamaño');
+  const nuevas = paginas.map((pagina) => {
+    const { tipo } = pagina;
+    const { ancho, alto, dic, bytes } = leerImagenAnexo(pagina);
+    // Una imagen con los márgenes recortados trae el tamaño de la hoja entera
+    // (`hoja`) y dónde empieza el recorte (`caja`), en píxeles: queda en el mismo
+    // lugar y con la misma escala que si viniera completa.
+    const [anchoHoja, altoHoja] = pagina.hoja || [ancho, alto];
+    const [cx, cy] = pagina.caja || [0, 0];
+    if (![anchoHoja, altoHoja, cx, cy].every((v) => Number.isInteger(v) && v >= 0) || cx + ancho > anchoHoja || cy + alto > altoHoja) throw new Error('una imagen trae mal su recorte');
     // Hoja A4 según la forma de la imagen; el recuadro de Biomedic, siempre apaisado.
     // Las páginas completas ya traen su margen.
-    const [w, h] = tipo === 'recuadro' || ancho > alto ? [841.89, 595.28] : [595.28, 841.89];
+    const [w, h] = tipo === 'recuadro' || anchoHoja > altoHoja ? [841.89, 595.28] : [595.28, 841.89];
     const margen = tipo === 'recuadro' ? 18 : 0;
-    const escala = Math.min((w - 2 * margen) / ancho, (h - 2 * margen) / alto);
-    const [dw, dh] = [ancho * escala, alto * escala];
+    const escala = Math.min((w - 2 * margen) / anchoHoja, (h - 2 * margen) / altoHoja);
+    const x = (w - anchoHoja * escala) / 2 + cx * escala;
+    const y = (h - altoHoja * escala) / 2 + (altoHoja - cy - alto) * escala;
     const imagen = siguiente;
     const dibujo = siguiente + 1;
     const hoja = siguiente + 2;
     siguiente += 3;
-    agregar(imagen, `<</Type/XObject/Subtype/Image/Width ${ancho}/Height ${alto}/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/DCTDecode/Length ${j.length}>>\nstream\n`, j, '\nendstream');
-    const orden = `q ${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${((w - dw) / 2).toFixed(2)} ${((h - dh) / 2).toFixed(2)} cm /Im0 Do Q`;
+    agregar(imagen, `<</Type/XObject/Subtype/Image/Width ${ancho}/Height ${alto}${dic}/Length ${bytes.length}>>\nstream\n`, bytes, '\nendstream');
+    const orden = `q ${(ancho * escala).toFixed(2)} 0 0 ${(alto * escala).toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm /Im0 Do Q`;
     agregar(dibujo, `<</Length ${orden.length}>>\nstream\n${orden}\nendstream`);
     agregar(hoja, `<</Type/Page/Parent ${arbol} 0 R/MediaBox[0 0 ${w} ${h}]/Rotate 0/Resources<</XObject<</Im0 ${imagen} 0 R>>>>/Contents ${dibujo} 0 R>>`);
     return `${hoja} 0 R`;
@@ -100,7 +134,7 @@ const salida = { json: { ...item.json }, binary: item.binary, pairedItem: { item
 if (!item.binary?.data) return [salida];
 try {
   // 'recuadro': hoja apaisada con margen, igual que el recuadro de EKG de Biomedic.
-  const bloques = $('Webhook').first().json.body.bloques_presion.map(({ jpeg }) => ({ tipo: 'recuadro', jpeg }));
+  const bloques = $('Webhook').first().json.body.bloques_presion.map((bloque) => ({ ...bloque, tipo: 'recuadro' }));
   const pdf = anexarPaginasJpeg(await this.helpers.getBinaryDataBuffer(0, 'data'), bloques);
   const data = await this.helpers.prepareBinaryData(pdf, item.binary.data.fileName || 'informe.pdf', 'application/pdf');
   salida.binary = { ...item.binary, data };

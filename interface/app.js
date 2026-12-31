@@ -2024,12 +2024,16 @@ function ecoPacientePdf(paginas) {
 }
 // <<< ECO-IMAGENES-PURO
 
-const ECO_CALIDAD_JPEG = 0.9;
+// Peso del informe (2026-12-30): una captura de 1270x920 viaja a 1000x724. El tope es
+// el alto y no el ancho, para que las pantallas anchas conserven el tamaño de sus letras.
+const ECO_CALIDAD_JPEG = 0.7;
+const ECO_ALTO_MAX_PX = 724;
 // { paciente, unicas: [{ jpeg, pagina, incluida, repetidaDe }], exactas, error }
 let ecoPdf = null;
 let ecoLeyendo = false;
 
-// Píxeles de una imagen de pdf.js -> { jpeg, gris, huella }, en su tamaño real.
+// Píxeles de una imagen de pdf.js -> { jpeg, gris, huella }. La comparación entre
+// capturas (gris, huella) usa el tamaño real; solo el JPEG va reducido.
 function ecoConvertirImagen({ width: ancho, height: alto, kind, data }) {
   const canales = { 2: 3, 3: 4 }[kind]; // ImageKind: 2 = RGB, 3 = RGBA
   if (!canales || !data) throw new Error('formato de imagen no soportado');
@@ -2053,8 +2057,15 @@ function ecoConvertirImagen({ width: ancho, height: alto, kind, data }) {
     salida.data.set([r, g, b, 255], p * 4);
   }
   contexto.putImageData(salida, 0, 0);
-  const jpeg = canvas.toDataURL('image/jpeg', ECO_CALIDAD_JPEG).split(',')[1];
-  canvas.width = 0; // libera la memoria del canvas
+  const chico = document.createElement('canvas');
+  chico.height = Math.min(alto, ECO_ALTO_MAX_PX);
+  chico.width = Math.round(ancho * chico.height / alto);
+  const reducido = chico.getContext('2d');
+  reducido.imageSmoothingQuality = 'high';
+  reducido.drawImage(canvas, 0, 0, chico.width, chico.height);
+  const jpeg = chico.toDataURL('image/jpeg', ECO_CALIDAD_JPEG).split(',')[1];
+  canvas.width = 0; // libera la memoria de los canvas
+  chico.width = 0;
   return { ancho, alto, gris, huella: `${h1}/${h2}`, jpeg };
 }
 
@@ -2516,10 +2527,11 @@ async function leerPaginasPdf(archivo) {
 }
 
 // --- Trazado (2026-12-29) ---------------------------------------------------
-// Es un dibujo vectorial del PDF: se dibuja en un canvas y viaja como JPEG.
+// Es un dibujo vectorial del PDF: se dibuja en un canvas y viaja como PNG de 16
+// colores, que en líneas finas pesa mucho menos que un JPEG y no las ensucia.
 const SIN_NOMBRE_FILIACION = 'sin nombre';
 const TRAZADO_LADO_PX = 2000;
-const TRAZADO_CALIDAD = 0.85;
+const TRAZADO_CALIDAD = 0.85; // del JPEG, si no se puede hacer el PNG
 // El webhook de n8n acepta 16 MB por envío: se deja margen para el resto.
 const TRAZADO_MAX_MB = 12;
 
@@ -2551,8 +2563,154 @@ async function rectangulosDePagina(page) {
   return rectangulos;
 }
 
-// Dibuja la página (o solo la caja) a TRAZADO_LADO_PX y devuelve el JPEG en base64.
-async function dibujarTrazado(page, caja) {
+// >>> IMAGEN-LIVIANA-PURO
+// Parte del dibujo (lo que no es fondo blanco) que puede quedar con un color
+// claramente distinto del original antes de pasar a más colores.
+const COLORES_DESVIO_MAX = 0.01;
+
+// Píxeles RGBA -> { paleta: [0xRRGGBB], indices, desvio }. Toma los colores más
+// usados y bien separados entre sí, y lleva cada píxel al más parecido.
+function reducirColores(rgba, maximo) {
+  const total = rgba.length / 4;
+  const usos = new Map();
+  for (let q = 0; q < rgba.length; q += 4) {
+    const color = (rgba[q] << 16) | (rgba[q + 1] << 8) | rgba[q + 2];
+    usos.set(color, (usos.get(color) || 0) + 1);
+  }
+  const distancia = (a, b) => ((a >> 16) - (b >> 16)) ** 2 + (((a >> 8) & 255) - ((b >> 8) & 255)) ** 2 + ((a & 255) - (b & 255)) ** 2;
+  const orden = [...usos].sort((a, b) => b[1] - a[1]);
+  const paleta = [];
+  for (const minima of maximo <= 16 ? [900, 400, 100, 0] : [100, 0]) {
+    for (const [color] of orden) {
+      if (paleta.length >= maximo) break;
+      if (paleta.every((p) => distancia(p, color) > minima)) paleta.push(color);
+    }
+  }
+  const destino = new Map();
+  let dibujo = 0;
+  let desviados = 0;
+  for (const [color, veces] of orden) {
+    let mejor = 0;
+    let menor = Infinity;
+    paleta.forEach((p, i) => {
+      const d = distancia(p, color);
+      if (d < menor) { menor = d; mejor = i; }
+    });
+    destino.set(color, mejor);
+    if (distancia(color, 0xffffff) > 900) {
+      dibujo += veces;
+      if (menor > 1600) desviados += veces;
+    }
+  }
+  const indices = new Uint8Array(total);
+  for (let i = 0; i < total; i += 1) indices[i] = destino.get((rgba[i * 4] << 16) | (rgba[i * 4 + 1] << 8) | rgba[i * 4 + 2]);
+  return { paleta, indices, desvio: dibujo ? desviados / dibujo : 0 };
+}
+
+// Caja del dibujo sin los márgenes blancos, con unos píxeles de aire: [x, y, ancho, alto].
+function cajaSinMargenes(rgba, ancho, alto) {
+  let [x0, y0, x1, y1] = [ancho, alto, -1, -1];
+  for (let y = 0; y < alto; y += 1) {
+    for (let x = 0; x < ancho; x += 1) {
+      const q = (y * ancho + x) * 4;
+      if (rgba[q] < 245 || rgba[q + 1] < 245 || rgba[q + 2] < 245) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        y1 = y;
+      }
+    }
+  }
+  if (x1 < 0) return [0, 0, ancho, alto]; // hoja en blanco
+  x0 = Math.max(0, x0 - 6);
+  y0 = Math.max(0, y0 - 6);
+  return [x0, y0, Math.min(ancho, x1 + 7) - x0, Math.min(alto, y1 + 7) - y0];
+}
+
+// PNG con paleta. `comprimir`: bytes -> Promise de sus bytes en formato zlib.
+async function armarPng({ paleta, indices }, ancho, alto, comprimir) {
+  const bits = paleta.length <= 16 ? 4 : 8;
+  const fila = Math.ceil((ancho * bits) / 8);
+  // Dos versiones de los datos, y queda la que pesa menos: tal cual, y como
+  // diferencia con el renglón de arriba.
+  const [directo, resta] = [new Uint8Array((fila + 1) * alto), new Uint8Array((fila + 1) * alto)];
+  for (let y = 0; y < alto; y += 1) {
+    const inicio = y * (fila + 1) + 1;
+    for (let x = 0; x < ancho; x += 1) {
+      const v = indices[y * ancho + x];
+      if (bits === 8) directo[inicio + x] = v;
+      else directo[inicio + (x >> 1)] |= x & 1 ? v : v << 4;
+    }
+    resta[inicio - 1] = 2;
+    for (let i = inicio; i < inicio + fila; i += 1) resta[i] = directo[i] - (y ? directo[i - fila - 1] : 0);
+  }
+  const [a, b] = [await comprimir(directo), await comprimir(resta)];
+  const trozo = (tipo, datos) => {
+    const salida = new Uint8Array(datos.length + 12);
+    const vista = new DataView(salida.buffer);
+    vista.setUint32(0, datos.length);
+    for (let i = 0; i < 4; i += 1) salida[4 + i] = tipo.charCodeAt(i);
+    salida.set(datos, 8);
+    let crc = -1;
+    for (let i = 4; i < datos.length + 8; i += 1) {
+      crc ^= salida[i];
+      for (let k = 0; k < 8; k += 1) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+    }
+    vista.setUint32(datos.length + 8, ~crc >>> 0);
+    return salida;
+  };
+  const cabecera = new Uint8Array(13);
+  new DataView(cabecera.buffer).setUint32(0, ancho);
+  new DataView(cabecera.buffer).setUint32(4, alto);
+  cabecera.set([bits, 3], 8); // 3: color con paleta
+  const partes = [
+    Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10), trozo('IHDR', cabecera),
+    trozo('PLTE', Uint8Array.from(paleta.flatMap((c) => [c >> 16, (c >> 8) & 255, c & 255]))),
+    trozo('IDAT', a.length < b.length ? a : b), trozo('IEND', new Uint8Array(0)),
+  ];
+  const png = new Uint8Array(partes.reduce((n, p) => n + p.length, 0));
+  partes.reduce((desde, p) => { png.set(p, desde); return desde + p.length; }, 0);
+  return png;
+}
+// <<< IMAGEN-LIVIANA-PURO
+
+const comprimirZlib = async (bytes) => new Uint8Array(await new Response(
+  new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate')),
+).arrayBuffer());
+
+function bytesABase64(bytes) {
+  let texto = '';
+  for (let i = 0; i < bytes.length; i += 32768) texto += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(texto);
+}
+
+// Canvas -> { png, coloresRaros } y, recortado, también { hoja: [ancho, alto], caja: [x, y] }.
+// Con 16 colores; si el dibujo trae otros (coloresRaros), con 256. Sin `png` si tampoco
+// alcanza o si el navegador no sabe comprimir: ahí queda el JPEG de siempre.
+async function canvasAPng(canvas, recortar) {
+  if (typeof CompressionStream === 'undefined') return {};
+  const { width, height } = canvas;
+  const contexto = canvas.getContext('2d');
+  const caja = recortar
+    ? cajaSinMargenes(contexto.getImageData(0, 0, width, height).data, width, height)
+    : [0, 0, width, height];
+  const { data } = contexto.getImageData(...caja);
+  for (const colores of [16, 256]) {
+    const reducida = reducirColores(data, colores);
+    if (reducida.desvio <= COLORES_DESVIO_MAX) {
+      const png = bytesABase64(await armarPng(reducida, caja[2], caja[3], comprimirZlib));
+      return { png, coloresRaros: colores > 16, ...(recortar && { hoja: [width, height], caja: caja.slice(0, 2) }) };
+    }
+  }
+  return { coloresRaros: true };
+}
+
+// Lo que viaja de una imagen de anexo, sin los datos propios del panel.
+const imagenAnexo = ({ png, jpeg, hoja, caja }) => (png ? { png, ...(hoja && { hoja, caja }) } : { jpeg });
+const fuenteImagen = ({ png, jpeg }) => (png ? `data:image/png;base64,${png}` : `data:image/jpeg;base64,${jpeg}`);
+
+// Dibuja la página (o solo la caja) a TRAZADO_LADO_PX. Devuelve lo de canvasAPng, o con `jpeg` en vez de `png`.
+async function dibujarTrazado(page, caja, recortar) {
   const base = page.getViewport({ scale: 1 });
   const ancho = caja ? caja.ancho : base.width;
   const alto = caja ? caja.alto : base.height;
@@ -2567,12 +2725,13 @@ async function dibujarTrazado(page, caja) {
   canvasContext.fillStyle = '#fff'; // el JPEG no tiene transparencia
   canvasContext.fillRect(0, 0, canvas.width, canvas.height);
   await page.render({ canvasContext, viewport }).promise;
-  const jpeg = canvas.toDataURL('image/jpeg', TRAZADO_CALIDAD).split(',')[1];
+  const imagen = await canvasAPng(canvas, recortar).catch(() => ({}));
+  if (!imagen.png) imagen.jpeg = canvas.toDataURL('image/jpeg', TRAZADO_CALIDAD).split(',')[1];
   canvas.width = 0; // libera la memoria del canvas
-  return jpeg;
+  return imagen;
 }
 
-// [{ tipo: 'recuadro' | 'trazado' | 'vfc', jpeg }] de un PDF de EKG ya reconocido.
+// [{ tipo: 'recuadro' | 'trazado' | 'vfc', ...imagen }] de un PDF de EKG ya reconocido.
 async function leerTrazadosPdf(archivo, formato) {
   const pdf = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
   try {
@@ -2583,10 +2742,10 @@ async function leerTrazadosPdf(archivo, formato) {
       if (formato === 'biomedic') {
         const { width, height } = page.getViewport({ scale: 1 });
         const caja = page.rotate === 0 && ekgCajaBiomedic(await rectangulosDePagina(page), items, [width, height]);
-        if (caja) trazados.push({ tipo: 'recuadro', jpeg: await dibujarTrazado(page, caja) });
+        if (caja) trazados.push({ tipo: 'recuadro', ...await dibujarTrazado(page, caja, true) });
       } else {
         const tipo = ekgTipoDePagina(items);
-        if (tipo) trazados.push({ tipo, jpeg: await dibujarTrazado(page) });
+        if (tipo) trazados.push({ tipo, ...await dibujarTrazado(page, null, true) });
       }
     }
     return trazados;
@@ -2595,7 +2754,7 @@ async function leerTrazadosPdf(archivo, formato) {
   }
 }
 
-const megasTrazado = (trazados) => trazados.reduce((total, t) => total + t.jpeg.length, 0) / 1048576;
+const megasTrazado = (trazados) => trazados.reduce((total, t) => total + (t.png || t.jpeg).length, 0) / 1048576;
 
 function paginasAdjuntasEKG() {
   return ekgPaginasAdjuntas(estudiosEKG.map((estudio) => ({
@@ -2614,6 +2773,8 @@ function actualizarTrazadoEKG(estudio) {
   else if (difiere && !confirmado) texto = `⛔ El trazado NO se adjunta: ${difiere === SIN_NOMBRE_FILIACION ? 'falta el nombre del paciente en la filiación' : 'el PDF no coincide con la filiación'}. Si es correcto, confirmalo.`;
   else if (!adjuntos.length) texto = 'No se adjunta el trazado: quitaste todas las páginas.';
   else texto = `📎 Se ${adjuntos.length === 1 ? 'adjunta 1 página' : `adjuntan ${adjuntos.length} páginas`} al final del informe (${megasTrazado(adjuntos).toFixed(1).replace('.', ',')} MB).`;
+  // Aviso para revisar: el modo liviano está probado con los colores de siempre.
+  if (adjuntos.some((t) => t.coloresRaros)) texto += ' ⚠️ Trae colores distintos de los habituales: va con más calidad y pesa más. Mirá que se vea bien.';
   tarjeta.querySelector('.ekg-trazado').hidden = false;
   tarjeta.querySelector('.ekg-trazado-estado').textContent = texto;
   tarjeta.querySelector('.ekg-trazado-confirmar').hidden = !(difiere && trazados.length);
@@ -2630,7 +2791,7 @@ function armarTrazadoEKG(estudio) {
     const imagen = document.createElement('img');
     const pie = document.createElement('figcaption');
     const boton = document.createElement('button');
-    imagen.src = `data:image/jpeg;base64,${trazado.jpeg}`;
+    imagen.src = fuenteImagen(trazado);
     imagen.alt = nombre;
     pie.textContent = nombre;
     boton.type = 'button';
@@ -2655,11 +2816,11 @@ function armarTrazadoEKG(estudio) {
   });
 }
 
-// payload.trazados_ekg: [{ tipo, jpeg }] en el orden en que van al informe, o null.
+// payload.trazados_ekg: [{ tipo, png, hoja, caja }] (o { tipo, jpeg }) en el orden en que van al informe, o null.
 function leerTrazadosEKG() {
   if (ekgOmitido) return null;
   actualizarAvisosPacienteEKG(); // por si la filiación cambió sin evento
-  const paginas = paginasAdjuntasEKG().map(({ tipo, jpeg }) => ({ tipo, jpeg }));
+  const paginas = paginasAdjuntasEKG().map((t) => ({ tipo: t.tipo, ...imagenAnexo(t) }));
   return paginas.length ? paginas : null;
 }
 
@@ -3084,7 +3245,7 @@ function presionFila(campos, datosPdf) {
 // <<< PRESION-PURO
 
 const CAMPOS_PRESION = { pas: 'clinica-pas', pam: 'clinica-pam', pad: 'clinica-pad' };
-// { datos, paciente, jpeg, curva, errorAnexo, previos }
+// { datos, paciente, png o jpeg, curva, errorAnexo, previos }
 let presionPdf = null;
 let presionLeyendo = false;
 
@@ -3136,12 +3297,12 @@ function actualizarAvisosPresion() {
   aviso.textContent = textoAvisoPresion();
   aviso.hidden = !aviso.textContent;
 
-  const { jpeg, curva, errorAnexo } = presionPdf;
+  const { png, jpeg, curva, errorAnexo } = presionPdf;
   if (errorAnexo) estado.textContent = `⚠️ No se pudo preparar el anexo (${errorAnexo}). Las medias se guardan igual; el informe sale sin el anexo de presión.`;
   else estado.textContent = `📎 Se anexa el bloque original del PDF al final del informe${curva ? '' : ' (este PDF no trae curva)'}.`;
   estado.hidden = false;
-  miniatura.hidden = !jpeg;
-  if (jpeg) miniatura.src = `data:image/jpeg;base64,${jpeg}`;
+  miniatura.hidden = !(png || jpeg);
+  if (png || jpeg) miniatura.src = fuenteImagen(presionPdf);
 }
 
 function confirmarPresion() {
@@ -3167,7 +3328,7 @@ window.actualizarPresionFiliacion = () => {
   actualizarAvisosPresion();
 };
 
-// { jpeg, curva } del bloque de resultados del PDF.
+// { png o jpeg, curva } del bloque de resultados del PDF.
 async function dibujarBloquePresion(archivo) {
   const pdf = await pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
   try {
@@ -3175,7 +3336,7 @@ async function dibujarBloquePresion(archivo) {
       const page = await pdf.getPage(i);
       const { items } = await page.getTextContent();
       const caja = presionCaja(items, await imagenesDePagina(page), page.getViewport({ scale: 1 }).width);
-      if (caja) return { jpeg: await dibujarTrazado(page, caja), curva: caja.curva };
+      if (caja) return { ...await dibujarTrazado(page, caja), curva: caja.curva };
     }
     throw new Error('no se encontró la tabla de mediciones');
   } finally {
@@ -3215,10 +3376,10 @@ function leerDatosPresion() {
   return presionFila(leerCamposPresion(), presionPdf && presionPdf.datos);
 }
 
-// payload.bloques_presion: [{ tipo: 'presion', jpeg }] o null.
+// payload.bloques_presion: [{ tipo: 'presion', png }] (o jpeg) o null.
 function leerBloquesPresion() {
-  if (!presionPdf || !presionPdf.jpeg) return null;
-  return [{ tipo: 'presion', jpeg: presionPdf.jpeg }];
+  if (!presionPdf || !(presionPdf.png || presionPdf.jpeg)) return null;
+  return [{ tipo: 'presion', ...imagenAnexo(presionPdf) }];
 }
 
 // Motivo por el que todavía no se puede enviar, o null.

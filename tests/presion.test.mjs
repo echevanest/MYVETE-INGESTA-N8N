@@ -53,6 +53,7 @@ function panel({ especie = 'canino', nombre = 'ZULMITA', tutor = 'Ana Prueba' } 
     entre('// >>> PARSER-EKG-PURO', '// <<< PARSER-EKG-PURO'),
     funcion('normalizarTexto'), funcion('leerEntero'), funcion('compararPacientePdf'),
     "const SIN_NOMBRE_FILIACION = 'sin nombre'; const TRAZADO_MAX_MB = 12; const megasTrazado = (t) => t.reduce((n, x) => n + x.jpeg.length, 0) / 1048576; function leerTrazadosEKG() { return null; }",
+    entre('const imagenAnexo =', '\n\n'),
     entre('const PERFILES_BASE', 'renderizarPerfiles(); // estado inicial'),
     entre('// >>> PRESION-PURO', '// ---------------------------------------------------------------------------\n// 9. Examen'),
     // Lo que depende de pdf.js se reemplaza: se prueba en Chrome con los PDF reales.

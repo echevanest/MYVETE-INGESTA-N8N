@@ -552,6 +552,25 @@
     }, 400);
   });
 
+  // ---- Firma liviana ----
+  // En el informe mide 200 pt de ancho: con 1024 px alcanza y sobra. Una firma más
+  // grande se achica (en PNG conserva la transparencia); si algo falla, sube la original.
+  var FIRMA_ANCHO_MAX_PX = 1024;
+  function achicarFirma(file) {
+    return createImageBitmap(file).then(function (imagen) {
+      if (imagen.width <= FIRMA_ANCHO_MAX_PX) return file;
+      var canvas = document.createElement("canvas");
+      canvas.width = FIRMA_ANCHO_MAX_PX;
+      canvas.height = Math.round(imagen.height * FIRMA_ANCHO_MAX_PX / imagen.width);
+      var contexto = canvas.getContext("2d");
+      contexto.imageSmoothingQuality = "high";
+      contexto.drawImage(imagen, 0, 0, canvas.width, canvas.height);
+      return new Promise(function (resolver) {
+        canvas.toBlob(function (blob) { resolver(blob || file); }, file.type, 0.9);
+      });
+    }).catch(function () { return file; });
+  }
+
   // ---- Subida de firma a Supabase Storage ----
   function subirFirma(file) {
     var esPng = file.type === "image/png";
@@ -606,7 +625,7 @@
 
     var subidaFirma;
     if (firmaRequerida()) {
-      subidaFirma = subirFirma(campoFirma.files[0]);
+      subidaFirma = achicarFirma(campoFirma.files[0]).then(subirFirma);
     } else {
       subidaFirma = Promise.resolve(firmaExistenteUrl);
     }

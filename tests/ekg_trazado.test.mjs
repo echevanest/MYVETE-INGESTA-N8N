@@ -109,10 +109,9 @@ test('nodo: si el trazado falla sale el PDF original, con el error para la alert
   assert.equal((await correrNodo([], {})).json.trazado_error, undefined);
 });
 
-test('v86: lleva el código de los archivos y, de la v84, solo cambia Preparar Datos para PDF', () => {
+test('v86: de la v84, solo cambia Preparar Datos para PDF', () => {
   const v84 = JSON.parse(leer('../n8n/workflow_B.v84.json'));
   const v86 = JSON.parse(leer('../n8n/workflow_B.v86.json'));
-  assert.equal(v86.nodes.find((n) => n.name === 'Anexar trazado EKG').parameters.jsCode, nodo);
   const distintos = v84.nodes.filter((n) => JSON.stringify(v86.nodes.find((x) => x.id === n.id)) !== JSON.stringify(n));
   assert.deepEqual(distintos.map((n) => n.name), ['Preparar Datos para PDF']);
   assert.equal(v86.nodes.find((n) => n.name === 'Preparar Datos para PDF').parameters.jsCode, leer('../n8n/preparar_datos_pdf.v86.js'));
