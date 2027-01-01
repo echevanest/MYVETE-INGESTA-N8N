@@ -1,8 +1,6 @@
 -- 2027-01-01 — Protocolo felino: masa VI / peso (g/kg) en `datos_ecocardiografia`.
--- PREPARADA, SIN APLICAR: requiere la autorización de Marcelo. Solo agrega una
--- columna vacía; no modifica ni borra nada existente.
--- Orden: 1) esta migración, 2) nombre y unidad en el informe de n8n,
--- 3) 'masa_vi_peso' en COLUMNAS_DATOS_ECO (interface/app.js) y publicar.
+-- Aplicada el 2027-01-01 por el conector (MCP) de Supabase, autorizada por Marcelo.
+-- Solo agrega una columna vacía; no modifica ni borra nada existente.
 -- Vuelta atrás: ALTER TABLE public.datos_ecocardiografia DROP COLUMN masa_vi_peso;
 
 begin;

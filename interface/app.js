@@ -1384,7 +1384,7 @@ const COLUMNAS_DATOS_ECO = [
   'sivd', 'sivs', 'dvid', 'dvs', 'ppvid', 'ppvis',
   'fe_modom', 'fs_modom',
   'volumen_fdi_modom', 'volumen_fsi_modom', 'volumen_si_modom', 'gasto_cardiaco_modom',
-  'masa_vi', 'indice_masa_vi', 'mvcf', 'epr', 'tiempo_eyectivo',
+  'masa_vi', 'indice_masa_vi', 'masa_vi_peso', 'mvcf', 'epr', 'tiempo_eyectivo',
   'fe_simpson',
   'volumen_ai_simp_simpson',
   'volumen_vi_fd_simpson', 'volumen_vi_fs_simpson',
@@ -1588,9 +1588,7 @@ function leerBloqueEcocardiografia() {
 //  · masa_vi_indexada = indice_masa_vi = masa_vi / BSA (g/m²),
 //    BSA = 0.1017·peso^0.6667 (Meeh-Rubner). El schema tiene las dos columnas,
 //    se llenan con el mismo valor.
-//  · masa_vi_peso = masa_vi / peso (g/kg), solo en gato. Se muestra pero NO viaja: la
-//    tabla todavía no tiene la columna (20270101_masa_vi_peso.sql, sin aplicar) y
-//    Supabase rechazaría el eco entero. Al aplicarla, sumarla a COLUMNAS_DATOS_ECO.
+//  · masa_vi_peso = masa_vi / peso (g/kg), solo en gato (en perro viaja null).
 //  · mvcf = (dvid − dvs) / (dvid · tiempo_eyectivo)  — solo con dvid, dvs y
 //    tiempo_eyectivo (LVET en segundos, > 0). Si falta LVET → no se calcula.
 //  · epr = (sivd + ppvid) / dvid  — solo con sivd, ppvid y dvid. OJO: NO hay

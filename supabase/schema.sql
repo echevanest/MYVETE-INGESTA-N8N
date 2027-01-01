@@ -382,7 +382,7 @@ create table public.datos_ecocardiografia (
   fe_modom numeric, fs_modom numeric,
   volumen_fdi_modom numeric, volumen_fsi_modom numeric, volumen_si_modom numeric,
   gasto_cardiaco_modom numeric,
-  masa_vi numeric, indice_masa_vi numeric, mvcf numeric, epr numeric, tiempo_eyectivo numeric,
+  masa_vi numeric, indice_masa_vi numeric, masa_vi_peso numeric, mvcf numeric, epr numeric, tiempo_eyectivo numeric,
   -- Simpson
   fe_simpson numeric,
   volumen_ai_esv_simpson numeric, volumen_ai_simp_simpson numeric,
@@ -439,7 +439,8 @@ create index idx_datos_eco_created_at  on public.datos_ecocardiografia (created_
 -- exponente propio de cada parámetro: dvid .294, dvs .315, sivd .241, sivs .228,
 -- ppvid .232, ppvis .224, ai .273, ao .309); volumen_ai_indexado =
 -- volumen_ai_simp_simpson / peso (mL/kg); masa_vi (Devereux) =
--- 1.04·((dvid+sivd+ppvid)^3 − dvid^3) + 0.6 (en gato, sin el 0.6); masa_vi_indexada = indice_masa_vi =
+-- 1.04·((dvid+sivd+ppvid)^3 − dvid^3) + 0.6 (en gato, sin el 0.6); masa_vi_peso =
+-- masa_vi / peso (g/kg, solo gato); masa_vi_indexada = indice_masa_vi =
 -- masa_vi / BSA (g/m²), BSA = 0.1017·peso^0.6667; mvcf =
 -- (dvid − dvs) / (dvid · tiempo_eyectivo); epr = (sivd+ppvid)/dvid.
 -- `tiempo_eyectivo` (LVET, s) y `epr` se agregaron como columnas propias

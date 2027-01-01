@@ -606,7 +606,7 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
 28. **Indexación en gato:** no aplicar la canina (LVIDDN, Ao indexado, Cornell, etc.). En la prueba se enviaron índices con paciente felino. Evaluar la alométrica felina (Häggström/Karsten) solo como referencia, no como cálculo automático.
     *   **Implementado en el panel (2027-01-01):** en gato no se muestran, cargan ni calculan los índices alométricos, ni la masa VI en g/m². Quedan masa VI (g, sin sumar 0,6 g), masa VI / peso (g/kg), EPR, AI/Ao, MVCF y LAVI (mL/kg), sin clasificación automática.
     *   **Vol. AI ESV:** el panel deja de usarlo en las dos especies. La columna `volumen_ai_esv_simpson` queda en la base, sin uso.
-    *   **Falta:** la masa VI / peso se ve en el panel pero no se guarda ni sale en el informe. Requiere autorizar `supabase/migrations/20270101_masa_vi_peso.sql` y un ajuste en n8n, en ese orden, antes de que el panel la envíe.
+    *   **Masa VI / peso:** se guarda en `datos_ecocardiografia.masa_vi_peso` y sale en el informe (n8n v91, 2027-01-01). Falta validarla en un envío real.
 29. **ACVIM felino (2020):** evaluar B1/B2/C/D, fenotipos y criterios propios de gato. No reutilizar los de MMVD canino.
 30. **Especie distinta entre paciente y PDF** (ej. paciente gato, eco de perro): definir aviso o bloqueo con confirmación explícita.
 31. **Medidas de eco faltantes (amplía el 13):** FE Simpson, volúmenes (VFD/VFS, volumen AI), gasto cardíaco y VP/AP.
@@ -621,4 +621,4 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
     *   Confirmar si se borra la subcarpeta "Registro de informes".
     *   Siguen anotados: temporales, `comparacion_optimizacion`, `PRUEBA_TRAZADO_EKG`, el perfil inactivo `bafc31ba…` y los respaldos.
 34. **Descripción morfológica (2027-01-01) — depurar y refinar, vinculado al ítem 21 (banco de frases por etiquetas):** distribución por válvula, opción mixta y textos.
-    *   **n8n listo (v90, publicada el 2027-01-01):** imprime la sección en el informe y la guarda en la tabla `descripciones`. Falta publicar la sección del panel y validarla en un envío real.
+    *   **n8n listo (v90, publicada el 2027-01-01):** imprime la sección en el informe y la guarda en la tabla `descripciones`. Panel publicado. Falta validarla en un envío real.
