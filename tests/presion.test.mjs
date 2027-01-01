@@ -56,6 +56,8 @@ function panel({ especie = 'canino', nombre = 'ZULMITA', tutor = 'Ana Prueba' } 
     entre('const imagenAnexo =', '\n\n'),
     entre('const PERFILES_BASE', 'renderizarPerfiles(); // estado inicial'),
     entre('// >>> PRESION-PURO', '// ---------------------------------------------------------------------------\n// 9. Examen'),
+    // Examen y conclusión del perfil: se prueban en el panel real.
+    'function leerExamenPerfil() { return {}; }',
     // Lo que depende de pdf.js se reemplaza: se prueba en Chrome con los PDF reales.
     'leerPaginasPdf = async (a) => a.paginas; dibujarBloquePresion = async (a) => { if (a.falla) throw new Error("x"); return { jpeg: a.jpeg || "SU1BR0VO", curva: true }; };',
   ].join('\n'), c);
@@ -352,15 +354,15 @@ test('cambio de especie: borra la presión manual; la de un PDF queda, sin lo es
   assert.equal(p.campos(), '//');
 });
 
-test('perfil editado: queda en el perfil y en otra atención es sugerencia', async () => {
+test('guardar perfil: la presión del paciente no entra; queda la sugerencia que tenía', async () => {
   const p = panel();
   p.c.seleccionarPerfil('can_sano');
   p.nodo('clinica-pam').value = '99';
   await p.nodo('btn-guardar-perfil').disparar('click');
-  // Atención nueva: la PAS sin editar se conservó en el perfil (120) y la PAM editada quedó.
+  // Atención nueva: sigue la PAS sugerida (120) y la PAM escrita no se guardó.
   p.nodo('clinica-pam').value = '';
   p.c.seleccionarPerfil('can_sano');
-  assert.equal(sugeridas(p), '120/99/95');
+  assert.equal(sugeridas(p), '120/115/95');
   assert.equal(p.fila(), null);
 });
 

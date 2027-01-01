@@ -26,8 +26,8 @@ Decidido por Marcelo el 2026-12-29. Vale para los módulos nuevos; los existente
 - **Sugerencias sin PDF:** canino 145/115/95, felino 150/135/95. Excepción a la regla de "se da por aceptado": acá
   no son valores cargados; si no se editan, no se guardan ni salen en el informe.
 - **Perfiles clínicos:** su PAS/PAM/PAD se muestra como sugerencia, en lugar de la de la especie; lo que el perfil no
-  trae sigue con la de la especie. Nunca se carga como valor. "Guardar perfil" guarda lo editado en el formulario y,
-  si un campo no se editó, conserva la sugerencia que el perfil ya tenía.
+  trae sigue con la de la especie. Nunca se carga como valor. "Guardar perfil" no guarda la presión del paciente
+  (2027-01-01): el perfil conserva la sugerencia que ya tenía.
 - **PDF que no coincide** (paciente, especie o tutor): el aviso queda a la vista y no bloquea. Al enviar pregunta "¿Estás
   seguro?"; "Sí, enviar igual" manda todo, con el anexo. "Cancelar" no envía ni cambia nada.
 

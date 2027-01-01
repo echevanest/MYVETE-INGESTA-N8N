@@ -225,6 +225,28 @@ const CAMPOS_PERFIL = {
   pad: 'clinica-pad',
   anamnesis: 'consulta-anamnesis',
 };
+// Lo demás que conserva un perfil (regla de Marcelo, 2027-01-01): casillas del examen y
+// conclusión. Con ellos van los soplos, la auscultación cardíaca y la decisión sobre
+// "conservada". Nunca guarda datos del paciente ni del tutor, salvo la especie (es la
+// clave del guardado), ni estudios: EKG, eco o presión.
+const CAMPOS_PERFIL_EXAMEN = {
+  motivo: 'consulta-motivo',
+  motivo_otro: 'consulta-motivo-otro',
+  fr_tipo: 'clinica-fr-tipo',
+  mucosas: 'clinica-mucosas',
+  sensorio: 'clinica-sensorio',
+  pulso_femoral: 'clinica-pulso-femoral',
+  reflejo_tusigeno: 'clinica-reflejo-tusigeno',
+  hidratacion: 'clinica-hidratacion',
+  tllc: 'clinica-tllc',
+  sucusion: 'clinica-sucusion',
+  auscultacion_pulmonar_patron: 'clinica-ausc-pulmonar-patron',
+  auscultacion_pulmonar_amplitud: 'clinica-ausc-pulmonar-amplitud',
+  auscultacion_pulmonar_sltb: 'clinica-ausc-pulmonar-sltb',
+  acvim_manual: 'interp-acvim-manual',
+  diagnostico_lista: 'interp-diagnostico',
+  diagnostico_texto: 'consulta-diagnostico',
+};
 const CLAVES_PRESION = ['pas', 'pam', 'pad'];
 
 function obtenerPerfilesGuardados(especie) {
@@ -260,10 +282,12 @@ function aplicarPerfil(perfil) {
   Object.entries(perfil.valores || {}).forEach(([clave, valor]) => {
     // La presión no se carga: queda como sugerencia (actualizarSugerenciasPresion).
     if (CLAVES_PRESION.includes(clave)) return;
-    const idCampo = CAMPOS_PERFIL[clave];
+    const idCampo = CAMPOS_PERFIL[clave] || CAMPOS_PERFIL_EXAMEN[clave];
     const campo = idCampo && document.getElementById(idCampo);
     if (campo && valor !== undefined && valor !== null) campo.value = valor;
   });
+  // Los perfiles de fábrica y los guardados antes de esta regla no traen examen.
+  if (perfil.valores?.soplos) aplicarExamenPerfil(perfil.valores);
   // Los valores se fijan sin evento: se avisa al bloque EKG (Sección 8.bis).
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
 }
@@ -345,8 +369,8 @@ function valoresPerfilActivo() {
 }
 
 function leerValoresFormularioParaPerfil() {
-  const valores = {};
-  ['fc', 'fr', 'pas', 'pam', 'pad'].forEach((clave) => {
+  const valores = leerExamenPerfil();
+  ['fc', 'fr'].forEach((clave) => {
     const campo = document.getElementById(CAMPOS_PERFIL[clave]);
     if (campo && campo.value !== '') valores[clave] = Number(campo.value);
   });
@@ -377,8 +401,8 @@ if (btnGuardarPerfil) {
     if (sobrescribir) {
       const guardados = obtenerPerfilesGuardados(especie);
       const indice = guardados.findIndex((p) => p.id === perfilActivo.id);
-      // Una presión sin editar sigue siendo sugerencia: el perfil conserva la que tenía.
-      CLAVES_PRESION.forEach((clave) => { valores[clave] ??= perfilSeleccionado.valores?.[clave]; });
+      // La presión del paciente no se guarda: el perfil conserva la sugerencia que tenía.
+      CLAVES_PRESION.forEach((clave) => { valores[clave] = perfilSeleccionado.valores?.[clave]; });
       const perfilActualizado = { id: perfilActivo.id, etiqueta: perfilSeleccionado.etiqueta, valores };
       if (indice >= 0) guardados[indice] = perfilActualizado;
       else guardados.push(perfilActualizado);
@@ -3689,6 +3713,22 @@ const CATALOGO_SOPLO = {
 // Protocolo felino (2027-01-01): foco con el que arranca el renglón en un gato. El
 // momento y la intensidad son los mismos en las dos especies.
 const FOCO_SOPLO_FELINO = 'Basal izquierdo';
+// Foco con el que arranca un soplo agregado después de otro. Aórtico y Pulmonar no
+// tienen: lo elige el profesional.
+const PAREJA_FOCO_SOPLO = {
+  Mitral: 'Tricuspídeo',
+  'Tricuspídeo': 'Mitral',
+  'Basal izquierdo': 'Basal derecho',
+  'Basal derecho': 'Basal izquierdo',
+  'Esternal izquierdo': 'Esternal derecho',
+  'Esternal derecho': 'Esternal izquierdo',
+};
+// focos: los de los renglones anteriores, en orden ('' si no tiene). Nunca repite uno.
+function focoSoploInicial(focos, especie) {
+  if (!focos.length) return especie === 'felino' ? FOCO_SOPLO_FELINO : CATALOGO_SOPLO.foco.default;
+  const pareja = PAREJA_FOCO_SOPLO[focos[focos.length - 1]];
+  return pareja && !focos.includes(pareja) ? pareja : '';
+}
 
 // Auscultación cardíaca: selección múltiple; "Normal" es excluyente.
 const AUSC_CARDIACA_NORMAL = 'Normal';
@@ -3789,42 +3829,95 @@ function sincronizarAuscCardiacaConSoplos() {
   marcarAuscCardiaca(leerSoplos().length ? [] : [AUSC_CARDIACA_NORMAL]);
 }
 
+function selectsFocoSoplo() {
+  return Array.from(listaSoplos.querySelectorAll('[data-soplo="foco"]'));
+}
+
+// Cada desplegable oculta los focos ya usados en los otros renglones. El botón para
+// agregar otro aparece con los renglones completos, mientras queden focos libres.
+function actualizarSoplos() {
+  const selects = selectsFocoSoplo();
+  selects.forEach((select) => {
+    const usados = selects.filter((otro) => otro !== select).map((otro) => otro.value);
+    Array.from(select.options).forEach((opcion) => {
+      opcion.hidden = opcion.value !== '' && usados.includes(opcion.value);
+      opcion.disabled = opcion.hidden;
+    });
+  });
+  const completos = Array.from(listaSoplos.querySelectorAll('select')).every((select) => select.value !== '');
+  btnAgregarSoplo.hidden = !completos || selects.length >= CATALOGO_SOPLO.foco.opciones.length;
+  btnAgregarSoplo.textContent = selects.length ? '+ Agregar otro soplo' : '+ Agregar soplo';
+  sincronizarAuscCardiacaConSoplos();
+}
+
+// Agrega un renglón con los valores por defecto, o con los de `soplo`.
+function agregarSoplo(soplo) {
+  const foco = focoSoploInicial(selectsFocoSoplo().map((select) => select.value), especieActual());
+  const fila = crearFilaSoplo();
+  fila.querySelector('[data-soplo="foco"]').value = foco;
+  if (soplo) fila.querySelectorAll('[data-soplo]').forEach((select) => { select.value = soplo[select.dataset.soplo] || ''; });
+  listaSoplos.appendChild(fila);
+  actualizarSoplos();
+  return fila;
+}
+
 function crearFilaSoplo() {
   const fila = plantillaFilaSoplo.content.firstElementChild.cloneNode(true);
   fila.querySelectorAll('select[data-soplo]').forEach((select) => {
     poblarSelect(select, CATALOGO_SOPLO[select.dataset.soplo]);
   });
-  if (especieActual() === 'felino') fila.querySelector('[data-soplo="foco"]').value = FOCO_SOPLO_FELINO;
-  fila.addEventListener('change', sincronizarAuscCardiacaConSoplos);
+  fila.addEventListener('change', actualizarSoplos);
   fila.querySelector('.btn-eliminar-soplo').addEventListener('click', () => {
     fila.remove();
-    sincronizarAuscCardiacaConSoplos();
+    actualizarSoplos();
   });
   return fila;
 }
 
 if (btnAgregarSoplo && listaSoplos && plantillaFilaSoplo) {
   btnAgregarSoplo.addEventListener('click', () => {
-    const fila = crearFilaSoplo();
-    listaSoplos.appendChild(fila);
-    sincronizarAuscCardiacaConSoplos();
-    fila.querySelector('select').focus();
+    const fila = agregarSoplo();
+    fila.querySelector(fila.querySelector('[data-soplo="foco"]').value ? 'select' : '[data-soplo="foco"]').focus();
   });
+}
+
+// --- Examen y conclusión de un perfil clínico (Sección 1) ----------------------
+function leerExamenPerfil() {
+  const valores = {};
+  Object.entries(CAMPOS_PERFIL_EXAMEN).forEach(([clave, id]) => { valores[clave] = document.getElementById(id).value.trim(); });
+  valores.soplos = leerSoplos();
+  valores.auscultacion_cardiaca = auscCardiacaTocadaAMano
+    ? checksAuscCardiaca().filter((check) => check.checked).map((check) => check.value) : null;
+  valores.conservada = decisionConservada;
+  return valores;
+}
+
+// Lo que va en desplegables y textos ya lo cargó aplicarPerfil.
+function aplicarExamenPerfil(valores) {
+  grupoMotivoOtro.hidden = selectMotivo.value !== MOTIVO_OTRO;
+  auscCardiacaTocadaAMano = Array.isArray(valores.auscultacion_cardiaca);
+  if (auscCardiacaTocadaAMano) marcarAuscCardiaca(valores.auscultacion_cardiaca);
+  listaSoplos.replaceChildren();
+  valores.soplos.forEach(agregarSoplo);
+  actualizarSoplos();
+  decisionConservada = valores.conservada || null;
+  recalcularClasificaciones();
 }
 
 // --- Cambio de especie (regla de Marcelo, 2027-01-01) --------------------------
 // Los campos con valor por defecto según la especie toman el de la nueva, aunque
-// estuvieran editados a mano. Con varios soplos queda uno: serían todos iguales.
+// estuvieran editados a mano. Con varios soplos queda la misma cantidad de renglones,
+// cada uno con el foco que tendría al agregarlo; si no le toca ninguno, queda a elegir.
 // Lo demás (medidas, diagnóstico, textos) no se toca.
 let especieDefectos = especieActual();
 function aplicarDefectosEspecie() {
   const especie = especieActual();
   if (!especie || especie === especieDefectos) return;
   especieDefectos = especie;
-  if (listaSoplos && listaSoplos.children.length) {
-    listaSoplos.replaceChildren(crearFilaSoplo());
-    sincronizarAuscCardiacaConSoplos();
-  }
+  const cantidad = listaSoplos.children.length;
+  listaSoplos.replaceChildren();
+  for (let i = 0; i < cantidad; i += 1) agregarSoplo();
+  actualizarSoplos();
   reiniciarPresionManual();
   reiniciarDefectosEKG();
 }
