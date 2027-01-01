@@ -575,3 +575,10 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
 18. **Limpieza al cierre:** sumar la carpeta `Downloads/comparacion_optimizacion` (tiene nombres de pacientes).
 19. **Firmas con fondo limpio — hecho (2026-12-31):** a María Florencia Céspedes (`077cec90…`) se le quitó el papel marrón y a Mauro Pascuzzo (`ef9ad8ad…`) el borde negro. Mismo nombre, tamaño en píxeles y URL. Versiones previas en `RESPALDOS/MYVETE_firmas_pre_edicion_20261231`. Falta verlas en un envío real.
 20. **Limpieza al cierre — perfil duplicado (2026-12-31):** queda vigente `d81595e9…` (M.N. 7356 / M.P. 10087, activo). `bafc31ba…` está inactivo y sin atenciones, EKG ni presión: borrarlo al cierre, con su firma `783fe9a0….png`, previa autorización.
+21. **Banco de frases por etiquetas (pedido por Marcelo, 2026-12-31) — sin implementar:**
+    *   **Qué es:** un banco común para todos los profesionales, guardado en Supabase, con frases base del sistema y frases que agregan los profesionales.
+    *   **Por sección:** cada frase pertenece a un solo campo (diagnóstico, cada válvula, anamnesis, examen clínico, observaciones, indicaciones/tratamiento, etc.) y solo se ofrece ahí.
+    *   **Guardar:** cada campo con dictado o redacción lleva un botón "Guardar en banco de frases", que pide una etiqueta que empieza con ":" (ej. `:vm`, `:cmv`, `:cmv1`). Si la etiqueta ya existe en esa sección, avisa.
+    *   **Usar:** al escribir ":" en el campo se despliegan las etiquetas de esa sección, filtradas a medida que se escribe. Al elegir una se completa la frase, que después se puede editar.
+    *   **Dictado:** tiene que ser compatible con el dictado por voz.
+    *   **Objetivo:** convertir lo usado en una consulta en una plantilla reutilizable (base para la formación de perfiles, 8.2).
