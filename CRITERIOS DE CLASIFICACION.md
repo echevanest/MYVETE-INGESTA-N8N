@@ -1,6 +1,8 @@
 # CRITERIOS DE CLASIFICACIÓN — MyVete
 
-Versión 1.7 — 2027-01-01.
+Versión 1.8 — 2027-01-01.
+- v1.8: criterios cruzados (1.1 bis) y diagnóstico de estructura y función
+  conservada (1.1 ter). Ningún umbral cambia.
 - v1.7: ACVIM y MINE 2 no se aplican si el diagnóstico de lista elegido es de
   otra enfermedad, no endocárdica (1.1). Ningún umbral cambia.
 - v1.6: MINE 2 solo en B1/B2 (8.7i). Se deja escrita la razón por la que no
@@ -144,7 +146,8 @@ and treatment of myxomatous mitral valve disease in dogs).
       // + ningún diagnóstico de otra enfermedad elegido.
       return ctx.especie === 'canino'
         && ctx.soplos.some((s) => s.foco === 'Mitral')
-        && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo);
+        && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo)
+        && !ctx.clasificacion_omitida;   // 1.1 ter
     }
 
 - El soplo mitral es el **requisito** para considerar MMVD (P3). Se lee de
@@ -157,6 +160,40 @@ and treatment of myxomatous mitral valve disease in dogs).
   elegido, o con cualquier otro grupo, sigue habilitado como sugerencia.
 - El soplo **no estadifica** (P2): su intensidad no interviene en B1/B2.
 - Si no aplica → `null` (sin disclaimer).
+
+### 1.1 bis Criterios cruzados (v1.8)
+
+**Concepto:** se combinan parámetros clínicos muy fuertes (el soplo) con
+parámetros morfológicos muy fuertes (prolapso o alteración valvular) para
+proponer automáticamente diagnósticos o estadios. El profesional siempre puede
+inhabilitarlos con su diagnóstico final.
+
+**Regla implementada:** canino + alteración valvular AV + al menos un soplo
+(cualquier foco) → etiqueta **"endocardiosis"**.
+
+- Cuenta como alteración AV cualquier opción de Mitral, de Tricúspide o la Mixta
+  (provisional) de "Descripción morfológica".
+- **No cuentan:** Aórtica, Pulmonar (en esta etapa), General ("sin cambios
+  significativos") ni el texto libre o dictado, que no se interpreta.
+- La etiqueta **no cambia el disparador de ACVIM / MINE 2** (1.1), que sigue
+  siendo canino + soplo de foco mitral.
+- No se registra si el diagnóstico elegido es de otra enfermedad (1.1) ni si el
+  profesional omitió la clasificación (1.1 ter).
+- Se muestra en el panel y viaja en `clasificacion_advertencias`:
+  `"criterios_cruzados": ["endocardiosis"]`. No sale en el informe.
+
+### 1.1 ter Diagnóstico "Estructura y función cardíaca conservada" (v1.8)
+
+Si se elige uno de los dos diagnósticos de ese grupo y ACVIM aplicaría (1.1), el
+panel pregunta qué hacer:
+
+- **Catalogar:** ACVIM y MINE 2 se calculan con las reglas de siempre.
+- **Omitir:** queda solo el diagnóstico, sin ACVIM, MINE 2 ni criterio cruzado.
+- **Cerrar sin elegir:** no se asume nada. La clasificación sigue como estaba,
+  queda un aviso a la vista y se vuelve a preguntar al enviar; sin respuesta, no
+  se envía.
+
+Cambiar el diagnóstico borra la decisión. HP no se modifica.
 
 ### 1.2 Estadios
 

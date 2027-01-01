@@ -26,8 +26,10 @@ const contexto = vm.createContext({});
 vm.runInContext(recortar('PARSER-ECO-PURO'), contexto);
 vm.runInContext(recortar('INDICES-ECO-PUROS'), contexto);
 vm.runInContext(recortar('CLASIFICACION-PURA'), contexto);
+vm.runInContext(`${recortar('MORFOLOGIA-PURA')}; globalThis.OPCIONES_MORFOLOGIA = OPCIONES_MORFOLOGIA;`, contexto);
 const {
   calcularACVIM, calcularMINE2, calcularHP, calcularClasificaciones,
+  criteriosCruzados, armarDescripciones, hayAlteracionAV, OPCIONES_MORFOLOGIA,
   evaluarSignosHP, detectarAscitis, extraerDatosEcocardiografia, ecoTraeMedidas, calcularIndicesEco, filtrarIndicesPorEspecie, r2,
 } = contexto;
 
@@ -82,6 +84,44 @@ test('ACVIM y MINE 2: un diagnóstico de otra enfermedad los inhabilita', () => 
       assert.equal(con(grupo, manual).mine2, null, grupo);
     }
   }
+});
+
+test('Morfología: 18 opciones, cada una en su válvula', () => {
+  const cuenta = Object.fromEntries(OPCIONES_MORFOLOGIA.map((g) => [g.subgrupo, g.opciones.length]));
+  assert.deepEqual(cuenta, { general: 1, mitral: 5, tricuspidea: 5, aortica: 2, pulmonar: 4, mixta: 1 });
+  assert.equal(new Set(OPCIONES_MORFOLOGIA.flatMap((g) => g.opciones)).size, 18);
+});
+
+test('Morfología: sin nada → null; el texto libre va al final y sin subgrupo', () => {
+  assert.equal(armarDescripciones([], null), null);
+  assert.deepEqual(plano(armarDescripciones([{ subgrupo: 'mitral', opcion: 'A' }], 'dictado')), [
+    { grupo: 'valvulas', subgrupo: 'mitral', opcion: 'A', orden: 0 },
+    { grupo: 'valvulas', subgrupo: null, opcion: 'dictado', orden: 1 },
+  ]);
+});
+
+test('Criterio cruzado: alteración AV + soplo = endocardiosis, sin cambiar ACVIM / MINE 2', () => {
+  const eco = { ai_ao_lineal: 1.8, dvid_indexado: 1.9, velocidad_e_mitral: 130 };
+  const con = (subgrupo, extra = {}) => ({ ...ctx({ eco }), alteracion_av: hayAlteracionAV(armarDescripciones([{ subgrupo, opcion: 'x' }], null)), ...extra });
+  const etiqueta = (c) => plano(criteriosCruzados(c));
+  for (const s of ['mitral', 'tricuspidea', 'mixta']) assert.deepEqual(etiqueta(con(s)), ['endocardiosis'], s);
+  for (const s of ['general', 'aortica', 'pulmonar', null]) assert.deepEqual(etiqueta(con(s)), [], String(s));
+  const base = plano(calcularClasificaciones(ctx({ eco })));
+  for (const s of ['mitral', 'tricuspidea', 'aortica']) assert.deepEqual(plano(calcularClasificaciones(con(s))), base, s);
+  // Con soplo no mitral hay etiqueta, pero ACVIM sigue sin aplicar.
+  const basal = con('mitral', { soplos: [{ foco: 'Basal izquierdo' }] });
+  assert.deepEqual(etiqueta(basal), ['endocardiosis']);
+  assert.equal(calcularACVIM(basal), null);
+  for (const extra of [{ soplos: [] }, { especie: 'felino' }, { diagnostico_grupo: 'CMD' }, { clasificacion_omitida: true }]) {
+    assert.deepEqual(etiqueta(con('mitral', extra)), [], JSON.stringify(extra));
+  }
+});
+
+test('Diagnóstico conservado: al omitir no se clasifica', () => {
+  const c = { ...ctx({ eco: { ai_ao_lineal: 1.8, dvid_indexado: 1.9 } }), diagnostico_grupo: 'Estructura y función conservada' };
+  assert.equal(calcularClasificaciones(c).acvim.valor, 'B2');
+  const omitida = calcularClasificaciones({ ...c, clasificacion_omitida: true });
+  assert.deepEqual([omitida.acvim, omitida.mine2], [null, null]);
 });
 
 test('ACVIM: sin peso (sin LVIDDN) → estimado + faltante', () => {

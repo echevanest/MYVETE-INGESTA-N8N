@@ -1093,6 +1093,9 @@ function consolidarPayloadFinal() {
     // atenciones_cardiologia. leerExamenClinico está en la Sección 9 (hoisted).
     examen_clinico: leerExamenClinico(),
     medicacion: leerMedicacion(),
+    // Descripción morfológica (Sección 9.bis): una fila por opción, con el formato de
+    // docs/APRENDIZAJE-DESCRIPCIONES-PATRONES.md, o null. n8n todavía no la lee.
+    descripciones: leerDescripcionMorfologica(),
     // Bloque para la tabla Supabase `datos_ecocardiografia` (Sección 8). Objeto
     // con todas las columnas de COLUMNAS_DATOS_ECO (null las vacías) o null si no se cargó ningún dato;
     // n8n lo inserta recién después de crear la atención, con atencion_id = id
@@ -1214,6 +1217,11 @@ if (btnSubmitFormulario) {
     if (!WEBHOOK_URL_N8N) {
       mostrarAviso('Falta configurar WEBHOOK_URL_N8N en app.js — todavía no hay workflow publicado en n8n.');
       console.log('Payload consolidado (no enviado, sin webhook configurado):', consolidarPayloadFinal());
+      return;
+    }
+
+    if (!(await confirmarConservada())) {
+      mostrarAviso('Elegí si catalogar u omitir la clasificación ACVIM / MINE 2 antes de enviar.');
       return;
     }
 
@@ -3885,6 +3893,93 @@ function leerExamenClinico() {
 }
 
 // ---------------------------------------------------------------------------
+// 9.bis Descripción morfológica — payload.descripciones (2027-01-01)
+// ---------------------------------------------------------------------------
+// Opciones por válvula, todas de selección múltiple, más un texto libre con dictado.
+// Textos exactos de Marcelo. `alteracionAV`: cualquiera de sus opciones cuenta como
+// alteración de una válvula auriculoventricular (CRITERIOS §1.1 bis). "mixta" es
+// provisional (STATUS, ítem 34).
+// >>> MORFOLOGIA-PURA
+const OPCIONES_MORFOLOGIA = [
+  { subgrupo: 'general', titulo: 'General', alteracionAV: false, opciones: [
+    'Valvas atrioventriculares y sigmoideas sin cambios significativos.',
+  ] },
+  { subgrupo: 'mitral', titulo: 'Mitral', alteracionAV: true, opciones: [
+    'Engrosamiento de valvas mitrales.',
+    'Engrosamiento de valvas mitrales con prolapso evidente.',
+    'Defectos en la implantación de valvas mitrales.',
+    'Degeneración vegetativa de valvas mitrales con defecto de cierre.',
+    'Apertura defectuosa de valvas mitrales.',
+  ] },
+  { subgrupo: 'tricuspidea', titulo: 'Tricúspide', alteracionAV: true, opciones: [
+    'Defectos en la implantación de valvas tricuspideas.',
+    'Engrosamiento de valvas tricuspideas.',
+    'Engrosamiento de valvas tricuspideas con prolapso evidente.',
+    'Degeneración vegetativa de valvas tricuspideas con defecto de cierre.',
+    'Apertura defectuosa de valvas tricuspideas.',
+  ] },
+  { subgrupo: 'aortica', titulo: 'Aórtica', alteracionAV: false, opciones: [
+    'Degeneración vegetativa de valvas aorticas con defecto de cierre.',
+    'Estrechamiento del TSVI y aumento del ángulo aortoseptal.',
+  ] },
+  { subgrupo: 'pulmonar', titulo: 'Pulmonar', alteracionAV: false, opciones: [
+    'Hipoplasia de anillo pulmonar, engrosamiento de valvas y falta de movilidad con apertura defectuosa.',
+    'Dilatación postestenotica de arteria pulmonar principal.',
+    'Valvas pulmonares en domo con movilidad reducida y apertura defectuosa.',
+    'Dilatacion de la arteria pulmonar principal en todo su recorrido',
+  ] },
+  { subgrupo: 'mixta', titulo: 'Mixta (provisional)', alteracionAV: true, opciones: [
+    'Engrosamiento de valvas mitrales y tricuspideas.',
+  ] },
+];
+
+// elegidas: [{ subgrupo, opcion }]. El texto libre va al final, sin subgrupo.
+function armarDescripciones(elegidas, texto) {
+  const filas = texto ? [...elegidas, { subgrupo: null, opcion: texto }] : elegidas;
+  return filas.length
+    ? filas.map(({ subgrupo, opcion }, orden) => ({ grupo: 'valvulas', subgrupo, opcion, orden }))
+    : null;
+}
+
+function hayAlteracionAV(descripciones) {
+  const subgruposAV = OPCIONES_MORFOLOGIA.filter((g) => g.alteracionAV).map((g) => g.subgrupo);
+  return (descripciones || []).some((d) => subgruposAV.includes(d.subgrupo));
+}
+// <<< MORFOLOGIA-PURA
+
+const morfologiaOpciones = document.getElementById('morfologia-opciones');
+if (morfologiaOpciones) {
+  OPCIONES_MORFOLOGIA.forEach(({ subgrupo, titulo, opciones }) => {
+    const grupo = document.createElement('fieldset');
+    grupo.className = 'campo-ancho grupo-checks';
+    const leyenda = document.createElement('legend');
+    leyenda.className = 'campo-label';
+    leyenda.textContent = titulo;
+    grupo.appendChild(leyenda);
+    opciones.forEach((texto) => {
+      const label = document.createElement('label');
+      label.className = 'opcion-check';
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.value = texto;
+      check.dataset.subgrupo = subgrupo;
+      label.append(check, ` ${texto}`);
+      grupo.appendChild(label);
+    });
+    morfologiaOpciones.appendChild(grupo);
+  });
+  morfologiaOpciones.addEventListener('change', () => recalcularClasificaciones());
+}
+
+function leerDescripcionMorfologica() {
+  const elegidas = morfologiaOpciones
+    ? Array.from(morfologiaOpciones.querySelectorAll('input:checked'))
+      .map((check) => ({ subgrupo: check.dataset.subgrupo, opcion: check.value }))
+    : [];
+  return armarDescripciones(elegidas, leerTexto('morfologia-texto'));
+}
+
+// ---------------------------------------------------------------------------
 // 10. Interpretación diagnóstica — ACVIM, MINE 2 y HP (Sub-fase 8.7b)
 // ---------------------------------------------------------------------------
 // Fuente única de umbrales: CRITERIOS DE CLASIFICACION.md (v1.4). Ningún umbral
@@ -4045,9 +4140,20 @@ const GRUPOS_NO_ENDOCARDIOSIS = [
   'CMD', 'CMAVD', 'Estenosis Pulmonar', 'Conducto Arterioso Persistente', 'Comunicación Interatrial',
 ];
 
+const GRUPO_CONSERVADA = 'Estructura y función conservada';
+
 function aplicaACVIM(ctx) {
   return ctx.especie === 'canino' && (ctx.soplos || []).some((s) => s && s.foco === 'Mitral')
-    && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo);
+    && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo)
+    && !ctx.clasificacion_omitida;
+}
+
+// §1.1 bis (v1.8) — criterio cruzado: alteración valvular AV + soplo (cualquier foco).
+// Es solo una etiqueta: no habilita ni cambia ACVIM / MINE 2.
+function criteriosCruzados(ctx) {
+  const endocardiosis = ctx.especie === 'canino' && ctx.alteracion_av === true && (ctx.soplos || []).length > 0
+    && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo) && !ctx.clasificacion_omitida;
+  return endocardiosis ? ['endocardiosis'] : [];
 }
 
 // §1 — ACVIM. Orden: manual → historial D → edema documentado (C) → historial C
@@ -4418,7 +4524,43 @@ function grupoDiagnosticoElegido() {
   return grupo ? grupo[0] : null;
 }
 
+// 'catalogar' | 'omitir' | null (sin decidir): qué hacer con ACVIM / MINE 2 cuando el
+// diagnóstico es de estructura y función conservada (CRITERIOS §1.1 ter).
+let decisionConservada = null;
+
+// Solo hay algo que decidir si, sin omitir, ACVIM aplicaría.
+function conservadaAplica(ctx) {
+  return ctx.diagnostico_grupo === GRUPO_CONSERVADA && aplicaACVIM({ ...ctx, clasificacion_omitida: false });
+}
+
+async function preguntarConservada() {
+  const dialogo = document.getElementById('conservada-dialogo');
+  dialogo.returnValue = ''; // Escape cierra sin cambiarlo: no decide nada
+  dialogo.showModal();
+  await new Promise((resolver) => { dialogo.addEventListener('close', resolver, { once: true }); });
+  if (['catalogar', 'omitir'].includes(dialogo.returnValue)) decisionConservada = dialogo.returnValue;
+  recalcularClasificaciones();
+}
+
+// Al enviar: si falta decidir, pregunta. true si se puede seguir.
+async function confirmarConservada() {
+  const falta = () => !decisionConservada && conservadaAplica(leerContextoClasificacion());
+  if (falta()) await preguntarConservada();
+  return !falta();
+}
+
+function actualizarEstadoConservada(ctx) {
+  const estado = document.getElementById('conservada-estado');
+  estado.hidden = !conservadaAplica(ctx);
+  estado.querySelector('span').textContent = {
+    catalogar: 'Se incluye la clasificación ACVIM / MINE 2.',
+    omitir: 'Clasificación ACVIM / MINE 2 omitida.',
+  }[decisionConservada] || '⚠️ Falta elegir si catalogar u omitir ACVIM / MINE 2.';
+  estado.querySelector('button').textContent = decisionConservada ? 'Cambiar' : 'Elegir';
+}
+
 function leerContextoClasificacion() {
+  const grupoDiagnostico = grupoDiagnosticoElegido();
   const hallazgos = ecoPulmonarActivada && selectEcoPulmonar
     ? Array.from(selectEcoPulmonar.selectedOptions).map((o) => o.value)
     : null;
@@ -4426,7 +4568,9 @@ function leerContextoClasificacion() {
     especie: document.getElementById('paciente-especie').value || null,
     soplos: leerSoplos(),
     anamnesis: leerTexto('consulta-anamnesis'),
-    diagnostico_grupo: grupoDiagnosticoElegido(),
+    diagnostico_grupo: grupoDiagnostico,
+    clasificacion_omitida: grupoDiagnostico === GRUPO_CONSERVADA && decisionConservada === 'omitir',
+    alteracion_av: hayAlteracionAV(leerDescripcionMorfologica()),
     eco: leerBloqueEcocardiografia() || {},
     manual: {
       acvim_estadio: selectAcvimManual ? selectAcvimManual.value || null : null,
@@ -4443,9 +4587,9 @@ function leerContextoClasificacion() {
 function textoResultados(ctx, { acvim, mine2, hp }) {
   const lineas = [];
   const otraEnfermedad = ctx.especie === 'canino' && GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo);
-  const sinAcvim = otraEnfermedad
-    ? `ACVIM: no aplica (el diagnóstico elegido, ${ctx.diagnostico_grupo}, no es endocardiosis).`
-    : 'ACVIM: no aplica (solo perros con soplo de foco mitral).';
+  let sinAcvim = 'ACVIM: no aplica (solo perros con soplo de foco mitral).';
+  if (otraEnfermedad) sinAcvim = `ACVIM: no aplica (el diagnóstico elegido, ${ctx.diagnostico_grupo}, no es endocardiosis).`;
+  else if (ctx.clasificacion_omitida && conservadaAplica(ctx)) sinAcvim = 'ACVIM: omitido por el profesional (estructura y función conservada).';
   lineas.push(acvim ? `ACVIM: ${acvim.valor} (${ORIGEN_TEXTO[acvim.origen]})` : sinAcvim);
   if (mine2) {
     const avanzado = mine2.b2_avanzado ? ' · B2 avanzado' : '';
@@ -4462,6 +4606,9 @@ function textoResultados(ctx, { acvim, mine2, hp }) {
     lineas.push(ctx.especie === 'canino'
       ? 'HP: sección "Corazón derecho" sin habilitar.'
       : 'HP: no aplica (solo perros).');
+  }
+  if (criteriosCruzados(ctx).includes('endocardiosis')) {
+    lineas.push('Criterio cruzado: endocardiosis (alteración valvular AV + soplo).');
   }
   [acvim, mine2, hp].forEach((r) => {
     if (r) r.advertencias.forEach((a) => lineas.push(`⚠️ ${a}`));
@@ -4542,6 +4689,7 @@ function recalcularClasificaciones() {
   }
 
   if (interpResultados) interpResultados.textContent = textoResultados(ctx, resultados);
+  actualizarEstadoConservada(ctx);
   renderizarDisclaimers(resultados);
   renderizarSignosNumericos(evaluacion);
   return resultados;
@@ -4555,6 +4703,8 @@ function leerInterpretacion() {
   const { acvim, mine2, hp } = calcularClasificaciones(ctx);
   const traza = (r) => (r ? { origen: r.origen, faltantes: r.faltantes, advertencias: r.advertencias } : null);
   const advertencias = { acvim: traza(acvim), mine2: traza(mine2), hp: traza(hp) };
+  const cruzados = criteriosCruzados(ctx);
+  if (cruzados.length) advertencias.criterios_cruzados = cruzados;
   const hayAdvertencias = Object.values(advertencias).some(Boolean);
   return {
     acvim_estadio: acvim ? acvim.valor : null,
@@ -4659,6 +4809,12 @@ if (selectDiagnostico) {
     });
     selectDiagnostico.appendChild(optgroup);
   });
+  // Otro diagnóstico = otra decisión.
+  selectDiagnostico.addEventListener('change', () => {
+    decisionConservada = null;
+    if (conservadaAplica(leerContextoClasificacion())) preguntarConservada();
+  });
+  document.querySelector('#conservada-estado button').addEventListener('click', preguntarConservada);
 }
 
 if (selectEcoPulmonar) {

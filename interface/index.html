@@ -615,6 +615,21 @@
         </label>
       </details>
 
+      <!-- Descripción morfológica (2027-01-01, app.js Sección 9.bis). Las casillas las
+           arma app.js desde OPCIONES_MORFOLOGIA. Viaja en payload.descripciones; sin
+           nada cargado viaja null. -->
+      <details id="bloque-morfologia" class="bloque-metrico">
+        <summary>Descripción morfológica</summary>
+        <div id="morfologia-opciones"></div>
+        <label class="campo-label campo-ancho">
+          Descripción (texto o dictado)
+          <div class="campo-con-dictado">
+            <textarea id="morfologia-texto" class="textarea-control" rows="2" placeholder="Escribí o dictá lo que no esté en las opciones"></textarea>
+            <button type="button" class="btn btn-secundario btn-dictado" data-target="morfologia-texto">🎙️ Dictar</button>
+          </div>
+        </label>
+      </details>
+
       <!-- Electrocardiograma (2026-12-28, app.js Sección 8.bis). Cada PDF o carga
            manual crea una tarjeta desde #plantilla-ekg; viajan en payload.datos_ekg con los
            nombres de columna de la tabla Supabase `datos_ekg`. -->
@@ -699,6 +714,16 @@
            manual de ACVIM, morfologías de flujo y sección "Corazón derecho".
            Los disclaimers (datos faltantes, con una casilla por dato) son SOLO
            de pantalla: el informe no los muestra. -->
+      <!-- Diagnóstico de estructura y función conservada en un perro con soplo mitral
+           (CRITERIOS §1.1 ter). Va fuera del <details>: cerrado, no lo dejaría ver. -->
+      <dialog id="conservada-dialogo" class="dialogo-seguro" aria-labelledby="conservada-dialogo-titulo">
+        <form method="dialog">
+          <h3 id="conservada-dialogo-titulo">¿Catalogar por ACVIM / MINE 2?</h3>
+          <p>Elegiste "Estructura y función cardíaca conservada" en un perro con soplo mitral. Podés incluir igual la clasificación ACVIM / MINE 2, u omitirla y dejar solo el diagnóstico.</p>
+          <button value="catalogar" class="btn btn-secundario">Catalogar</button>
+          <button value="omitir" class="btn btn-secundario">Omitir</button>
+        </form>
+      </dialog>
       <details id="bloque-interpretacion" class="bloque-metrico" open>
         <summary>Interpretación diagnóstica</summary>
         <pre id="interp-resultados" class="interp-resultados"></pre>
@@ -756,6 +781,10 @@
           Diagnóstico (lista)
           <select id="interp-diagnostico" class="input-control"></select>
         </label>
+        <p id="conservada-estado" class="campo-aviso" role="status" hidden>
+          <span></span>
+          <button type="button" class="btn btn-secundario">Elegir</button>
+        </p>
         <label class="campo-label campo-ancho">
           Diagnóstico (dictado)
           <div class="campo-con-dictado">
