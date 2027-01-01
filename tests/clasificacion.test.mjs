@@ -66,6 +66,24 @@ test('ACVIM: sin soplo mitral → null', () => {
   assert.equal(calcularACVIM(ctx({ soplos: [{ foco: 'Tricuspídeo' }] })), null);
 });
 
+test('ACVIM y MINE 2: un diagnóstico de otra enfermedad los inhabilita', () => {
+  const eco = { ai_ao_lineal: 1.8, dvid_indexado: 1.9, velocidad_e_mitral: 130 };
+  const con = (diagnostico_grupo, manual) => calcularClasificaciones({ ...ctx({ eco, manual }), diagnostico_grupo });
+  for (const grupo of [null, undefined, 'Mitral', 'Tricuspídea', 'AV Bilateral', 'Estructura y función conservada']) {
+    assert.equal(con(grupo).acvim.valor, 'B2', String(grupo));
+    assert.ok(con(grupo).mine2, String(grupo));
+  }
+  // Los nombres salen de la lista real: si alguien renombra un grupo, esto falla.
+  const lista = fuente.slice(fuente.indexOf('const DIAGNOSTICOS_INTERPRETACION'), fuente.indexOf('const selectDiagnostico'));
+  for (const grupo of ['CMD', 'CMAVD', 'Estenosis Pulmonar', 'Conducto Arterioso Persistente', 'Comunicación Interatrial']) {
+    assert.ok(lista.includes(`['${grupo}', [`), grupo);
+    for (const manual of [{}, { acvim_estadio: 'B2' }]) {
+      assert.equal(con(grupo, manual).acvim, null, grupo);
+      assert.equal(con(grupo, manual).mine2, null, grupo);
+    }
+  }
+});
+
 test('ACVIM: sin peso (sin LVIDDN) → estimado + faltante', () => {
   const r = calcularACVIM(ctx({ eco: { ai_ao_lineal: 1.40 } }));
   assert.equal(r.valor, 'B1');

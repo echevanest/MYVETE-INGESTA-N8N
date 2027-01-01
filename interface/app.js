@@ -4039,8 +4039,15 @@ function detectarEdemaDocumentado(ctx) {
   return { presente: fuentes.length > 0, fuentes };
 }
 
+// §1.1 (v1.7) — grupos del diagnóstico de lista que son otra enfermedad: el soplo
+// mitral no se debe a endocardiosis y no se clasifica.
+const GRUPOS_NO_ENDOCARDIOSIS = [
+  'CMD', 'CMAVD', 'Estenosis Pulmonar', 'Conducto Arterioso Persistente', 'Comunicación Interatrial',
+];
+
 function aplicaACVIM(ctx) {
-  return ctx.especie === 'canino' && (ctx.soplos || []).some((s) => s && s.foco === 'Mitral');
+  return ctx.especie === 'canino' && (ctx.soplos || []).some((s) => s && s.foco === 'Mitral')
+    && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo);
 }
 
 // §1 — ACVIM. Orden: manual → historial D → edema documentado (C) → historial C
@@ -4404,6 +4411,13 @@ function leerSignosHP() {
   return signos;
 }
 
+// Grupo del diagnóstico de lista elegido ('Mitral', 'CMD', ...), o null.
+function grupoDiagnosticoElegido() {
+  const elegido = leerTexto('interp-diagnostico');
+  const grupo = DIAGNOSTICOS_INTERPRETACION.find(([, opciones]) => opciones.includes(elegido));
+  return grupo ? grupo[0] : null;
+}
+
 function leerContextoClasificacion() {
   const hallazgos = ecoPulmonarActivada && selectEcoPulmonar
     ? Array.from(selectEcoPulmonar.selectedOptions).map((o) => o.value)
@@ -4412,6 +4426,7 @@ function leerContextoClasificacion() {
     especie: document.getElementById('paciente-especie').value || null,
     soplos: leerSoplos(),
     anamnesis: leerTexto('consulta-anamnesis'),
+    diagnostico_grupo: grupoDiagnosticoElegido(),
     eco: leerBloqueEcocardiografia() || {},
     manual: {
       acvim_estadio: selectAcvimManual ? selectAcvimManual.value || null : null,
@@ -4427,9 +4442,11 @@ function leerContextoClasificacion() {
 
 function textoResultados(ctx, { acvim, mine2, hp }) {
   const lineas = [];
-  lineas.push(acvim
-    ? `ACVIM: ${acvim.valor} (${ORIGEN_TEXTO[acvim.origen]})`
-    : 'ACVIM: no aplica (solo perros con soplo de foco mitral).');
+  const otraEnfermedad = ctx.especie === 'canino' && GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo);
+  const sinAcvim = otraEnfermedad
+    ? `ACVIM: no aplica (el diagnóstico elegido, ${ctx.diagnostico_grupo}, no es endocardiosis).`
+    : 'ACVIM: no aplica (solo perros con soplo de foco mitral).';
+  lineas.push(acvim ? `ACVIM: ${acvim.valor} (${ORIGEN_TEXTO[acvim.origen]})` : sinAcvim);
   if (mine2) {
     const avanzado = mine2.b2_avanzado ? ' · B2 avanzado' : '';
     lineas.push(`MINE 2: ${mine2.valor}/11 — ${mine2.clasificacion}${avanzado} (${ORIGEN_TEXTO[mine2.origen]})`);

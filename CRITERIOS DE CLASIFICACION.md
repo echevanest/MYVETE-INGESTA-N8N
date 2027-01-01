@@ -1,6 +1,8 @@
 # CRITERIOS DE CLASIFICACIÓN — MyVete
 
-Versión 1.6 — 2026-10-03.
+Versión 1.7 — 2027-01-01.
+- v1.7: ACVIM y MINE 2 no se aplican si el diagnóstico de lista elegido es de
+  otra enfermedad, no endocárdica (1.1). Ningún umbral cambia.
 - v1.6: MINE 2 solo en B1/B2 (8.7i). Se deja escrita la razón por la que no
   se calcula en C ni en D (2.1). Ningún umbral cambia.
 - v1.5: unidades (8.7d). Todas las medidas lineales se muestran y se guardan
@@ -138,13 +140,21 @@ and treatment of myxomatous mitral valve disease in dogs).
 ### 1.1 Condición de aplicación
 
     function aplicaACVIM(ctx) {
-      // Perro + al menos un soplo con foco 'Mitral' (cualquier intensidad).
+      // Perro + al menos un soplo con foco 'Mitral' (cualquier intensidad)
+      // + ningún diagnóstico de otra enfermedad elegido.
       return ctx.especie === 'canino'
-        && ctx.soplos.some((s) => s.foco === 'Mitral');
+        && ctx.soplos.some((s) => s.foco === 'Mitral')
+        && !GRUPOS_NO_ENDOCARDIOSIS.includes(ctx.diagnostico_grupo);
     }
 
 - El soplo mitral es el **requisito** para considerar MMVD (P3). Se lee de
   `atenciones_cardiologia.soplos` (`foco`).
+- **Diagnóstico de otra enfermedad (v1.7):** si el profesional considera que
+  el soplo no se debe a endocardiosis, lo inhabilita eligiendo el diagnóstico
+  de lista correspondiente: CMD, CMAVD, estenosis pulmonar, conducto
+  arterioso persistente o comunicación interatrial. No se clasifica por ACVIM
+  ni por MINE 2, aunque haya un estadio elegido a mano. Sin diagnóstico
+  elegido, o con cualquier otro grupo, sigue habilitado como sugerencia.
 - El soplo **no estadifica** (P2): su intensidad no interviene en B1/B2.
 - Si no aplica → `null` (sin disclaimer).
 
