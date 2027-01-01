@@ -9,8 +9,8 @@ const leer = (ruta) => readFileSync(new URL(ruta, import.meta.url), 'utf8').repl
 const bloque = (codigo, marca) => codigo.slice(codigo.indexOf(`// >>> ${marca}`), codigo.indexOf(`// <<< ${marca}`));
 const app = leer('../interface/app.js');
 const nodo = leer('../n8n/anexar_trazado.js');
-const { ekgTipoDePagina, ekgCajaBiomedic, ekgPaginasAdjuntas } = new Function(
-  `${bloque(app, 'PARSER-EKG-PURO')};return { ekgTipoDePagina, ekgCajaBiomedic, ekgPaginasAdjuntas }`,
+const { ekgTipoDePagina, ekgEsHojaFoto, ekgCajaBiomedic, ekgPaginasAdjuntas } = new Function(
+  `${bloque(app, 'PARSER-EKG-PURO')};return { ekgTipoDePagina, ekgEsHojaFoto, ekgCajaBiomedic, ekgPaginasAdjuntas }`,
 )();
 const anexar = new Function('Buffer', `${bloque(nodo, 'ANEXAR-PURO')};return anexarPaginasJpeg`)(Buffer);
 
@@ -23,6 +23,16 @@ test('InPulse: reconoce trazado, VFC y página de texto', () => {
   assert.equal(ekgTipoDePagina(items('Informe de Electrocardiograma', 'Duración de P', '30ms')), null);
   assert.equal(ekgTipoDePagina(items('aVL', 'D2')), null);
   assert.equal(ekgTipoDePagina([]), null);
+});
+
+test('InCardioDuo: la hoja es una foto grande casi sin texto', () => {
+  const a4 = [595, 842];
+  const pie = items('InPulse - Animal Health', '10 feb 2025');
+  assert.equal(ekgEsHojaFoto(pie, [[40, 100, 515, 700]], a4), true);
+  assert.equal(ekgEsHojaFoto(pie, [[40, 760, 120, 50]], a4), false); // solo el logo
+  assert.equal(ekgEsHojaFoto(pie, [], a4), false);
+  const informe = items(...Array.from({ length: 30 }, (_, i) => `Medida ${i}`));
+  assert.equal(ekgEsHojaFoto(informe, [[0, 0, 595, 842]], a4), false); // página de texto
 });
 
 test('Biomedic: toma el recuadro con las derivaciones, no la página ni el encabezado', () => {

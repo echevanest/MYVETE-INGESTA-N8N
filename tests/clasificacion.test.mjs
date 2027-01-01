@@ -376,6 +376,26 @@ test('Parser: la aorta es el diámetro, nunca el cociente AI/Ao', () => {
   assert.equal(extraerDatosEcocardiografia('LA/Ao   1.06').ai_ao_lineal, 1.06);
 });
 
+test('Parser: aurícula izquierda y AI/Ao en M-Teich y Vinno', () => {
+  const leer = (texto) => {
+    const { ai_lineal, ai_ao_lineal, ao_lineal } = extraerDatosEcocardiografia(texto);
+    return [ai_lineal, ai_ao_lineal, ao_lineal];
+  };
+  const mteich = 'LA LA  LA Diam : 3.05 cm   LA Diam/Ao Diam : 1.63   Ao Diam/LA Diam : 0.61  LA(Simp)  LA ESV(A4C) : 16.19 mL  AO AO  Ao Diam : 1.87 cm';
+  assert.deepEqual(leer(mteich), [30.5, 1.63, 18.7]);
+  assert.deepEqual(leer('Ao   Diam   23.51   23.51   Fin   mm  LA   Diam   24.96   24.96   Fin   mm  LA/Ao   1.06'), [24.96, 1.06, 23.51]);
+  assert.deepEqual(leer('AI/Ao(2D)  Diámetro AI: 2.33cm Diámetro aorta: 1.28cm AI/Ao: 1.82'), [23.3, 1.82, 12.8]);
+  // La inversa no es AI/Ao, y un cociente no es un diámetro.
+  assert.deepEqual(leer('Ao Diam/LA Diam : 0.61  Ao/AI: 0.81'), [null, null, null]);
+  assert.deepEqual(leer('Relacion AI/Ao: 1.8'), [null, 1.8, null]);
+  // El valor leído alcanza para B2 junto con el LVIDDN.
+  const { ai_ao_lineal } = extraerDatosEcocardiografia(mteich);
+  const estadio = (lviddn) => calcularACVIM(ctx({ eco: { ai_ao_lineal, dvid_indexado: lviddn } }));
+  assert.equal(estadio(1.7).valor, 'B2');
+  assert.equal(estadio(1.7).origen, 'calculado');
+  assert.equal(estadio(1.69).valor, 'B1');
+});
+
 // --- Índices: entran mm, se calcula en cm ---------------------------------------
 test('Índices: Cornell, Devereux, MVCF y EPR con lineales en mm', () => {
   const peso = 7.5;

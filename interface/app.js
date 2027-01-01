@@ -1431,15 +1431,16 @@ const MAPEO_EXTRACCION_PDF = [
     regex: /(?:%\s*)?\b(?:FS\(Teich\)|FS)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(%)?/i, unidad: '%' },
   { columna: 'fe_simpson', siglas: ['FE Simpson', 'EF Simpson', 'Simpson'],
     regex: /\b(?:FE|EF)\s*\(?\s*Simpson\s*\)?\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(%)?/i, unidad: '%' },
-  { columna: 'ai_lineal', siglas: ['Diámetro AI', 'Diametro AI', 'AI', 'LA'],
-    regex: /\b(?:Di[áa]metro\s+AI|AI|LA)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(mm|cm)?/i, unidad: 'mm' },
+  // Igual que la aorta (abajo): el diámetro, nunca un cociente, y sin respaldo por siglas.
+  { columna: 'ai_lineal', siglas: [],
+    regex: /(?:^|[^\/\s])\s*\b(?:Di[áa]metro\s+AI|(?:AI|LA)(?:\s+Diam)?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)(?!\d|[.,]\d|\s*(?:c?m\/s|mmHg|%))\s*(mm|cm)?/i, unidad: 'mm' },
   // Solo el diámetro: ni un cociente ("LA/Ao 1.06", "LA Diam/Ao Diam : 1.63") ni una
   // velocidad ("Vmax Ao: 1 m/s"). Sin `siglas`: el respaldo no distingue esos casos, y
   // un campo vacío es mejor que un cociente guardado como milímetros.
   { columna: 'ao_lineal', siglas: [],
     regex: /(?:^|[^\/\s])\s*\b(?:Di[áa]metro\s+aorta|Ao(?:\s+Root)?(?:\s+Diam)?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)(?!\d|[.,]\d|\s*(?:c?m\/s|mmHg|%))\s*(mm|cm)?/i, unidad: 'mm' },
   { columna: 'ai_ao_lineal', siglas: ['AI/Ao', 'LA/Ao'],
-    regex: /\b(?:AI\s*\/\s*Ao|LA\s*\/\s*Ao|Relaci[óo]n\s+AI\s*\/?\s*Ao)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i, unidad: null },
+    regex: /\b(?:(?:AI|LA)(?:\s+Diam)?\s*\/\s*Ao(?:\s+Diam)?|Relaci[óo]n\s+AI\s*\/?\s*Ao)\s*[:=]?\s*(\d+(?:[.,]\d+)?)/i, unidad: null },
   // "E Vel VM" = formato Mindray (FORMATOS-ECO.md §2.1), en cm/s.
   { columna: 'velocidad_e_mitral', siglas: ['E Vel VM', 'Onda E', 'Vel E', 'E mitral'],
     regex: /\b(?:E\s*Vel\.?\s*(?:VM|MV)|Onda\s*E|Vel\.?\s*E|E\s*mitral|Vmax\s*E)\b\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(cm\/s|m\/s)?/i, unidad: 'cm/s' },
@@ -2493,6 +2494,15 @@ function ekgTipoDePagina(items) {
   return derivaciones && textos.some((t) => /mm\/s\b.*mm\/mV/i.test(t)) ? 'trazado' : null;
 }
 
+// Hoja de InCardioDuo: el trazado entero, con sus rótulos, es una foto; el texto es solo
+// el encabezado y el pie. imagenes: [[x, y, ancho, alto], ...] en puntos del PDF.
+const EKG_FOTO_AREA_MIN = 0.35; // de la página
+const EKG_FOTO_TEXTOS_MAX = 10;
+function ekgEsHojaFoto(items, imagenes, [anchoPagina, altoPagina]) {
+  return items.filter((i) => (i.str || '').trim()).length <= EKG_FOTO_TEXTOS_MAX
+    && imagenes.some(([, , w, h]) => w * h > anchoPagina * altoPagina * EKG_FOTO_AREA_MIN);
+}
+
 // Recuadro del trazado de Biomedic con su pie (velocidad, filtros y logo), en
 // puntos del PDF: { x, y, ancho, alto }. rectangulos: [[x, y, ancho, alto], ...].
 // Es el rectángulo más grande que contiene todos los rótulos de derivación sin
@@ -2747,7 +2757,9 @@ async function leerTrazadosPdf(archivo, formato) {
         const caja = page.rotate === 0 && ekgCajaBiomedic(await rectangulosDePagina(page), items, [width, height]);
         if (caja) trazados.push({ tipo: 'recuadro', ...await dibujarTrazado(page, caja, true) });
       } else {
-        const tipo = ekgTipoDePagina(items);
+        const { width, height } = page.getViewport({ scale: 1 });
+        const esFoto = formato === 'acivet' && ekgEsHojaFoto(items, await imagenesDePagina(page), [width, height]);
+        const tipo = ekgTipoDePagina(items) || (esFoto ? 'trazado' : null);
         if (tipo) trazados.push({ tipo, ...await dibujarTrazado(page, null, true) });
       }
     }
