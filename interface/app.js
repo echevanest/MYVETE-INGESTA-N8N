@@ -1556,7 +1556,7 @@ function leerBloqueEcocardiografia() {
   let algunDato = false;
   for (const columna of COLUMNAS_DATOS_ECO) {
     const campo = document.getElementById(`eco-${columna}`);
-    const crudo = campo ? String(campo.value).trim() : '';
+    const crudo = campo && !campo.disabled ? String(campo.value).trim() : '';
     if (crudo === '') {
       obj[columna] = null;
       continue;
@@ -1587,6 +1587,9 @@ function leerBloqueEcocardiografia() {
 //  · masa_vi_indexada = indice_masa_vi = masa_vi / BSA (g/m²),
 //    BSA = 0.1017·peso^0.6667 (Meeh-Rubner). El schema tiene las dos columnas,
 //    se llenan con el mismo valor.
+//  · masa_vi_peso = masa_vi / peso (g/kg), solo en gato. Se muestra pero NO viaja: la
+//    tabla todavía no tiene la columna (20270101_masa_vi_peso.sql, sin aplicar) y
+//    Supabase rechazaría el eco entero. Al aplicarla, sumarla a COLUMNAS_DATOS_ECO.
 //  · mvcf = (dvid − dvs) / (dvid · tiempo_eyectivo)  — solo con dvid, dvs y
 //    tiempo_eyectivo (LVET en segundos, > 0). Si falta LVET → no se calcula.
 //  · epr = (sivd + ppvid) / dvid  — solo con sivd, ppvid y dvid. OJO: NO hay
@@ -1674,6 +1677,7 @@ function calcularIndicesEco(datos, peso) {
     const indiceMasa = redondear3(masaVi / bsa);
     indices.masa_vi_indexada = indiceMasa;
     indices.indice_masa_vi = indiceMasa;
+    indices.masa_vi_peso = redondear3(masaVi / p);
   }
 
   // MVCF — requiere dvid, dvs y tiempo_eyectivo (LVET en s, > 0).
@@ -1691,14 +1695,22 @@ function calcularIndicesEco(datos, peso) {
 }
 
 // Protocolo felino (2027-01-01): índices que solo valen en caninos. En otra especie,
-// o sin especie elegida, no se calculan ni se toman del PDF. El LAVI (volumen de
-// AI / peso) no está en la lista: vale en las dos especies.
-const INDICES_SOLO_CANINO = [...Object.keys(CORNELL_EXP), 'masa_vi_indexada', 'indice_masa_vi', 'epr'];
+// o sin especie elegida, no se calculan ni se toman del PDF. LAVI (volumen de AI /
+// peso), masa VI, MVCF, EPR y AI/Ao no están en la lista: valen en las dos especies.
+const INDICES_SOLO_CANINO = [...Object.keys(CORNELL_EXP), 'masa_vi_indexada', 'indice_masa_vi'];
+const INDICES_SOLO_FELINO = ['masa_vi_peso'];
+
+// false si el campo no corresponde a la especie: no se muestra, no se puede cargar y
+// no viaja. En gato tampoco se usa el Vol. AI ESV.
+function ecoCampoDisponible(columna, especie) {
+  if (especie === 'felino') return !INDICES_SOLO_CANINO.includes(columna) && columna !== 'volumen_ai_esv_simpson';
+  return !INDICES_SOLO_FELINO.includes(columna);
+}
 
 // { <columna>: valor } sin los índices que no corresponden a la especie.
 function filtrarIndicesPorEspecie(valores, especie) {
-  if (especie === 'canino') return valores;
-  return Object.fromEntries(Object.entries(valores).filter(([columna]) => !INDICES_SOLO_CANINO.includes(columna)));
+  return Object.fromEntries(Object.entries(valores).filter(([columna]) => ecoCampoDisponible(columna, especie)
+    && (especie === 'canino' || !INDICES_SOLO_CANINO.includes(columna))));
 }
 // <<< INDICES-ECO-PUROS
 
@@ -1718,13 +1730,13 @@ const CAMPOS_CRUDOS_INDICES_ECO = [
 let ecoLviddnPdf = null; // LVIDDN leído del último PDF, por si se corrige la especie
 let ecoEspecie = document.getElementById('paciente-especie').value;
 
-// Al cambiar la especie: fuera de canino se vacían los índices caninos; al pasar a
-// canino vuelven (calculados o, si no se puede, el LVIDDN del PDF).
+// Al cambiar la especie se vacían los índices propios de una sola; al volver, se
+// recalculan (en canino, si no se puede, vuelve el LVIDDN del PDF).
 function actualizarEcoEspecie() {
   const especie = document.getElementById('paciente-especie').value;
   if (especie === ecoEspecie) return;
   ecoEspecie = especie;
-  INDICES_SOLO_CANINO.forEach((columna) => {
+  [...INDICES_SOLO_CANINO, ...INDICES_SOLO_FELINO].forEach((columna) => {
     const campo = document.getElementById(`eco-${columna}`);
     if (campo) campo.value = '';
   });
@@ -1810,7 +1822,9 @@ function actualizarVisibilidadTodosEco() {
   bloque.querySelectorAll('.campo-eco').forEach((campo) => {
     const cont = contenedorCampoEco(campo);
     if (!cont) return;
-    const visible = ecoMostrarVacios || campoEcoTieneValor(campo) || campo === document.activeElement;
+    const disponible = ecoCampoDisponible(campo.id.replace(/^eco-/, ''), ecoEspecie);
+    campo.disabled = !disponible;
+    const visible = disponible && (ecoMostrarVacios || campoEcoTieneValor(campo) || campo === document.activeElement);
     cont.style.display = visible ? '' : 'none';
   });
 
