@@ -604,7 +604,8 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
 26. **Presión arterial en gato:** los valores sugeridos ya existen en el panel (150/135/95). Investigar por qué no aparecieron en la prueba. Pista: los valores enviados tenían desvíos, o sea que venían de un PDF de presión.
 27. **Soplo en gato — hecho:** valores por defecto Sistólico / Basal izquierdo / 3/6. Si la especie se cambia con un soplo ya agregado, ese renglón no se modifica.
 28. **Indexación en gato:** no aplicar la canina (LVIDDN, Ao indexado, Cornell, etc.). En la prueba se enviaron índices con paciente felino. Evaluar la alométrica felina (Häggström/Karsten) solo como referencia, no como cálculo automático.
-    *   **Implementado en el panel (2027-01-01):** en gato no se muestran, cargan ni calculan los índices alométricos, la masa VI en g/m² ni el Vol. AI ESV. Quedan masa VI (g), masa VI / peso (g/kg), EPR, AI/Ao, MVCF y LAVI (mL/kg), sin clasificación automática.
+    *   **Implementado en el panel (2027-01-01):** en gato no se muestran, cargan ni calculan los índices alométricos, ni la masa VI en g/m². Quedan masa VI (g, sin sumar 0,6 g), masa VI / peso (g/kg), EPR, AI/Ao, MVCF y LAVI (mL/kg), sin clasificación automática.
+    *   **Vol. AI ESV:** el panel deja de usarlo en las dos especies. La columna `volumen_ai_esv_simpson` queda en la base, sin uso.
     *   **Falta:** la masa VI / peso se ve en el panel pero no se guarda ni sale en el informe. Requiere autorizar `supabase/migrations/20270101_masa_vi_peso.sql` y un ajuste en n8n, en ese orden, antes de que el panel la envíe.
 29. **ACVIM felino (2020):** evaluar B1/B2/C/D, fenotipos y criterios propios de gato. No reutilizar los de MMVD canino.
 30. **Especie distinta entre paciente y PDF** (ej. paciente gato, eco de perro): definir aviso o bloqueo con confirmación explícita.

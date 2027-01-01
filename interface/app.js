@@ -1386,7 +1386,7 @@ const COLUMNAS_DATOS_ECO = [
   'volumen_fdi_modom', 'volumen_fsi_modom', 'volumen_si_modom', 'gasto_cardiaco_modom',
   'masa_vi', 'indice_masa_vi', 'mvcf', 'epr', 'tiempo_eyectivo',
   'fe_simpson',
-  'volumen_ai_esv_simpson', 'volumen_ai_simp_simpson',
+  'volumen_ai_simp_simpson',
   'volumen_vi_fd_simpson', 'volumen_vi_fs_simpson',
   'ai_lineal', 'ao_lineal', 'ai_ao_lineal', 'ai_ao_area',
   'vmax_ao', 'gp_ao', 'vti_ao', 'thp_ao',
@@ -1582,6 +1582,7 @@ function leerBloqueEcocardiografia() {
 //    ao_indexado.
 //  · volumen_ai_indexado = volumen_ai_simp_simpson / peso   (LAVI, mL/kg).
 //  · masa_vi (Devereux modif.) = 1.04·((dvid+sivd+ppvid)^3 − dvid^3) + 0.6
+//    (en gato, sin el + 0.6: decisión de Marcelo, 2027-01-01)
 //    — solo con dvid, sivd y ppvid; pisa el campo (no hay extracción de masa_vi
 //    del PDF). Si faltan los 3 linelares, el campo queda para carga manual.
 //  · masa_vi_indexada = indice_masa_vi = masa_vi / BSA (g/m²),
@@ -1628,7 +1629,7 @@ function redondear3(x) {
   return Math.round(x * 1000) / 1000;
 }
 
-function calcularIndicesEco(datos, peso) {
+function calcularIndicesEco(datos, peso, especie) {
   const p = ecoANumero(peso);
   const pesoValido = Number.isFinite(p) && p > 0;
   const n = (clave) => ecoANumero(datos[clave]);
@@ -1666,7 +1667,7 @@ function calcularIndicesEco(datos, peso) {
   let masaVi = n('masa_vi');
   if (Number.isFinite(dvid) && Number.isFinite(sivd) && Number.isFinite(ppvid)) {
     masaVi = redondear3(
-      1.04 * (Math.pow(dvid + sivd + ppvid, 3) - Math.pow(dvid, 3)) + 0.6,
+      1.04 * (Math.pow(dvid + sivd + ppvid, 3) - Math.pow(dvid, 3)) + (especie === 'felino' ? 0 : 0.6),
     );
     indices.masa_vi = masaVi;
   }
@@ -1701,9 +1702,9 @@ const INDICES_SOLO_CANINO = [...Object.keys(CORNELL_EXP), 'masa_vi_indexada', 'i
 const INDICES_SOLO_FELINO = ['masa_vi_peso'];
 
 // false si el campo no corresponde a la especie: no se muestra, no se puede cargar y
-// no viaja. En gato tampoco se usa el Vol. AI ESV.
+// no viaja.
 function ecoCampoDisponible(columna, especie) {
-  if (especie === 'felino') return !INDICES_SOLO_CANINO.includes(columna) && columna !== 'volumen_ai_esv_simpson';
+  if (especie === 'felino') return !INDICES_SOLO_CANINO.includes(columna);
   return !INDICES_SOLO_FELINO.includes(columna);
 }
 
@@ -1760,7 +1761,8 @@ function recalcularIndicesEcoDesdeFormulario() {
     datos[id.replace(/^eco-/, '')] = leerCampo(id);
   });
 
-  const indices = filtrarIndicesPorEspecie(calcularIndicesEco(datos, leerCampo('paciente-peso')), leerCampo('paciente-especie'));
+  const especie = leerCampo('paciente-especie');
+  const indices = filtrarIndicesPorEspecie(calcularIndicesEco(datos, leerCampo('paciente-peso'), especie), especie);
   for (const [columna, valor] of Object.entries(indices)) {
     const campo = document.getElementById(`eco-${columna}`);
     if (campo) campo.value = valor;

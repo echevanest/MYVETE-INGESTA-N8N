@@ -439,7 +439,7 @@ create index idx_datos_eco_created_at  on public.datos_ecocardiografia (created_
 -- exponente propio de cada parámetro: dvid .294, dvs .315, sivd .241, sivs .228,
 -- ppvid .232, ppvis .224, ai .273, ao .309); volumen_ai_indexado =
 -- volumen_ai_simp_simpson / peso (mL/kg); masa_vi (Devereux) =
--- 1.04·((dvid+sivd+ppvid)^3 − dvid^3) + 0.6; masa_vi_indexada = indice_masa_vi =
+-- 1.04·((dvid+sivd+ppvid)^3 − dvid^3) + 0.6 (en gato, sin el 0.6); masa_vi_indexada = indice_masa_vi =
 -- masa_vi / BSA (g/m²), BSA = 0.1017·peso^0.6667; mvcf =
 -- (dvid − dvs) / (dvid · tiempo_eyectivo); epr = (sivd+ppvid)/dvid.
 -- `tiempo_eyectivo` (LVET, s) y `epr` se agregaron como columnas propias

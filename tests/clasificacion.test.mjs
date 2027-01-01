@@ -478,6 +478,15 @@ test('Índices: Cornell, Devereux, MVCF y EPR con lineales en mm', () => {
   assert.equal(r.mvcf, red3((3.11 - 1.2) / (3.11 * 0.2)));
 });
 
+test('Masa VI: en gato sin los 0,6 g; en perro y sin especie, como siempre', () => {
+  const masa = (especie) => plano(calcularIndicesEco({ dvid: 15, sivd: 4, ppvid: 4 }, 4, especie));
+  const pared = 1.04 * (2.3 ** 3 - 1.5 ** 3);
+  const red3 = (x) => Math.round(x * 1000) / 1000;
+  assert.equal(masa('felino').masa_vi, red3(pared));
+  assert.equal(masa('felino').masa_vi_peso, red3(red3(pared) / 4));
+  for (const e of ['canino', '', undefined]) assert.equal(masa(e).masa_vi, red3(pared + 0.6));
+});
+
 test('Índices: los mismos valores en mm dan el mismo LVIDDN que antes en cm', () => {
   // Caso de la ejecución 2992 (2026-09-30): DVId 3.11 cm → LVIDDN 1.207.
   const peso = (3.11 / 1.207) ** (1 / 0.294);
@@ -502,7 +511,7 @@ test('Especie: los índices alométricos solo quedan en canino; masa VI/peso, so
   assert.equal(masaPeso, Math.round((todos.masa_vi / 4) * 1000) / 1000);
   assert.equal(calcularIndicesEco({ masa_vi: 12 }, 4).masa_vi_peso, 3, 'con masa VI cargada a mano');
   assert.equal(calcularIndicesEco({ masa_vi: 12 }, '').masa_vi_peso, undefined);
-  for (const c of ['dvid_indexado', 'ao_indexado', 'masa_vi_indexada', 'indice_masa_vi', 'volumen_ai_esv_simpson']) {
+  for (const c of ['dvid_indexado', 'ao_indexado', 'masa_vi_indexada', 'indice_masa_vi']) {
     assert.deepEqual([ecoCampoDisponible(c, 'canino'), ecoCampoDisponible(c, 'felino')], [true, false], c);
   }
   assert.deepEqual([ecoCampoDisponible('masa_vi_peso', 'canino'), ecoCampoDisponible('masa_vi_peso', 'felino')], [false, true]);
