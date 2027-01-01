@@ -616,4 +616,4 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
     *   Confirmar si se borra la subcarpeta "Registro de informes".
     *   Siguen anotados: temporales, `comparacion_optimizacion`, `PRUEBA_TRAZADO_EKG`, el perfil inactivo `bafc31ba…` y los respaldos.
 34. **Descripción morfológica (2027-01-01) — depurar y refinar, vinculado al ítem 21 (banco de frases por etiquetas):** distribución por válvula, opción mixta y textos.
-    *   **Falta en n8n (requiere autorización):** el panel la manda en `payload.descripciones`, pero el workflow todavía no la imprime en el informe ni la guarda en la tabla `descripciones`. No publicar la sección del panel antes de eso: lo cargado se perdería.
+    *   **n8n listo (v90, publicada el 2027-01-01):** imprime la sección en el informe y la guarda en la tabla `descripciones`. Falta publicar la sección del panel y validarla en un envío real.

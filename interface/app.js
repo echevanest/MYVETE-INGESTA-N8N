@@ -1094,7 +1094,7 @@ function consolidarPayloadFinal() {
     examen_clinico: leerExamenClinico(),
     medicacion: leerMedicacion(),
     // Descripción morfológica (Sección 9.bis): una fila por opción, con el formato de
-    // docs/APRENDIZAJE-DESCRIPCIONES-PATRONES.md, o null. n8n todavía no la lee.
+    // docs/APRENDIZAJE-DESCRIPCIONES-PATRONES.md, o null. n8n la imprime y la guarda (v90).
     descripciones: leerDescripcionMorfologica(),
     // Bloque para la tabla Supabase `datos_ecocardiografia` (Sección 8). Objeto
     // con todas las columnas de COLUMNAS_DATOS_ECO (null las vacías) o null si no se cargó ningún dato;
