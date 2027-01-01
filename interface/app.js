@@ -775,7 +775,8 @@ function aplicarFiliacion(payload, origen) {
   }
 
   // Especie y peso se fijan sin evento: se recalcula la interpretación (Sección
-  // 10) si ya está inicializada.
+  // 10) si ya está inicializada. Antes, los índices del eco, que dependen de la especie.
+  actualizarEcoEspecie();
   if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
   if (typeof window.actualizarAvisosPacienteEKG === 'function') window.actualizarAvisosPacienteEKG();
@@ -1680,6 +1681,17 @@ function calcularIndicesEco(datos, peso) {
 
   return indices;
 }
+
+// Protocolo felino (2027-01-01): índices que solo valen en caninos. En otra especie,
+// o sin especie elegida, no se calculan ni se toman del PDF. El LAVI (volumen de
+// AI / peso) no está en la lista: vale en las dos especies.
+const INDICES_SOLO_CANINO = [...Object.keys(CORNELL_EXP), 'masa_vi_indexada', 'indice_masa_vi', 'epr'];
+
+// { <columna>: valor } sin los índices que no corresponden a la especie.
+function filtrarIndicesPorEspecie(valores, especie) {
+  if (especie === 'canino') return valores;
+  return Object.fromEntries(Object.entries(valores).filter(([columna]) => !INDICES_SOLO_CANINO.includes(columna)));
+}
 // <<< INDICES-ECO-PUROS
 
 // Estado de "Mostrar campos vacíos" del bloque eco (lo alterna
@@ -1694,6 +1706,24 @@ const CAMPOS_CRUDOS_INDICES_ECO = [
   'eco-ai_lineal', 'eco-ao_lineal', 'eco-volumen_ai_simp_simpson',
   'eco-masa_vi', 'eco-tiempo_eyectivo',
 ];
+
+let ecoLviddnPdf = null; // LVIDDN leído del último PDF, por si se corrige la especie
+let ecoEspecie = document.getElementById('paciente-especie').value;
+
+// Al cambiar la especie: fuera de canino se vacían los índices caninos; al pasar a
+// canino vuelven (calculados o, si no se puede, el LVIDDN del PDF).
+function actualizarEcoEspecie() {
+  const especie = document.getElementById('paciente-especie').value;
+  if (especie === ecoEspecie) return;
+  ecoEspecie = especie;
+  INDICES_SOLO_CANINO.forEach((columna) => {
+    const campo = document.getElementById(`eco-${columna}`);
+    if (campo) campo.value = '';
+  });
+  if (especie === 'canino') autollenarCamposEco({ dvid_indexado: ecoLviddnPdf });
+  recalcularIndicesEcoDesdeFormulario();
+}
+document.getElementById('paciente-especie').addEventListener('change', actualizarEcoEspecie);
 
 // Lee los valores crudos + #paciente-peso, calcula los índices y los vuelca en
 // los campos #eco-*. Solo pisa los índices que se pudieron calcular — no borra
@@ -1710,7 +1740,7 @@ function recalcularIndicesEcoDesdeFormulario() {
     datos[id.replace(/^eco-/, '')] = leerCampo(id);
   });
 
-  const indices = calcularIndicesEco(datos, leerCampo('paciente-peso'));
+  const indices = filtrarIndicesPorEspecie(calcularIndicesEco(datos, leerCampo('paciente-peso')), leerCampo('paciente-especie'));
   for (const [columna, valor] of Object.entries(indices)) {
     const campo = document.getElementById(`eco-${columna}`);
     if (campo) campo.value = valor;
@@ -1837,7 +1867,8 @@ if (inputEcoPdf) {
       const textoCompleto = paginas
         .map((items, i) => `\n--- PÁGINA ${i + 1} ---\n${items.map((it) => it.str).join(' ')}`)
         .join('');
-      const datos = extraerDatosEcocardiografia(textoCompleto);
+      const leidos = extraerDatosEcocardiografia(textoCompleto);
+      const datos = filtrarIndicesPorEspecie(leidos, document.getElementById('paciente-especie').value);
       const traeEKG = extraerDatosEKG(paginas).ok;
       if (traeEKG && !ecoTraeMedidas(datos)) {
         escribirLog('⚠️ Este PDF es un electrocardiograma: cargalo en el bloque "Electrocardiograma", acá abajo. No se completó nada.');
@@ -1848,6 +1879,7 @@ if (inputEcoPdf) {
         return;
       }
 
+      ecoLviddnPdf = leidos.dvid_indexado;
       const llenos = autollenarCamposEco(datos);
       const indices = recalcularIndicesEcoDesdeFormulario();
       if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
@@ -3615,6 +3647,9 @@ const CATALOGO_SOPLO = {
     default: '3/6',
   },
 };
+// Protocolo felino (2027-01-01): foco con el que arranca el renglón en un gato. El
+// momento y la intensidad son los mismos en las dos especies.
+const FOCO_SOPLO_FELINO = 'Basal izquierdo';
 
 // Auscultación cardíaca: selección múltiple; "Normal" es excluyente.
 const AUSC_CARDIACA_NORMAL = 'Normal';
@@ -3720,6 +3755,7 @@ function crearFilaSoplo() {
   fila.querySelectorAll('select[data-soplo]').forEach((select) => {
     poblarSelect(select, CATALOGO_SOPLO[select.dataset.soplo]);
   });
+  if (especieActual() === 'felino') fila.querySelector('[data-soplo="foco"]').value = FOCO_SOPLO_FELINO;
   fila.addEventListener('change', sincronizarAuscCardiacaConSoplos);
   fila.querySelector('.btn-eliminar-soplo').addEventListener('click', () => {
     fila.remove();

@@ -28,7 +28,7 @@ vm.runInContext(recortar('INDICES-ECO-PUROS'), contexto);
 vm.runInContext(recortar('CLASIFICACION-PURA'), contexto);
 const {
   calcularACVIM, calcularMINE2, calcularHP, calcularClasificaciones,
-  evaluarSignosHP, detectarAscitis, extraerDatosEcocardiografia, ecoTraeMedidas, calcularIndicesEco, r2,
+  evaluarSignosHP, detectarAscitis, extraerDatosEcocardiografia, ecoTraeMedidas, calcularIndicesEco, filtrarIndicesPorEspecie, r2,
 } = contexto;
 
 // ctx base: perro con soplo mitral, sin datos.
@@ -431,6 +431,21 @@ test('Índices: sin peso no hay índices por peso, pero sí masa y EPR', () => {
   assert.equal(r.dvid_indexado, undefined);
   assert.ok(r.masa_vi > 0);
   assert.ok(r.epr > 0);
+});
+
+test('Especie: los índices caninos solo quedan en canino; LAVI y masa VI, en las dos', () => {
+  const crudos = { dvid: 15, dvs: 8, sivd: 4, sivs: 6, ppvid: 4, ppvis: 6, ai_lineal: 12, ao_lineal: 9, volumen_ai_simp_simpson: 3 };
+  const todos = calcularIndicesEco(crudos, 4);
+  assert.deepEqual(plano(filtrarIndicesPorEspecie(todos, 'canino')), plano(todos));
+  for (const especie of ['felino', '']) {
+    assert.deepEqual(Object.keys(filtrarIndicesPorEspecie(todos, especie)).sort(), ['masa_vi', 'volumen_ai_indexado'], especie);
+  }
+  assert.equal(filtrarIndicesPorEspecie(todos, 'felino').volumen_ai_indexado, 0.75);
+  const pdf = extraerDatosEcocardiografia('LVIDd: 40 mm LVIDDN: 1.95 LAVI: 1.2 ml/kg');
+  assert.equal(filtrarIndicesPorEspecie(pdf, 'canino').dvid_indexado, 1.95);
+  const gato = filtrarIndicesPorEspecie(pdf, 'felino');
+  assert.equal(gato.dvid_indexado, undefined);
+  assert.deepEqual([gato.dvid, gato.volumen_ai_indexado], [40, 1.2]);
 });
 
 test('PDF con eco y EKG juntos: se reconoce el eco; un EKG solo no pasa por eco', () => {
