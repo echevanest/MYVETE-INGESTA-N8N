@@ -337,6 +337,21 @@ test('perfil clínico: su presión es sugerencia; sin editarla no se guarda', as
   assert.equal(sugeridas(p), '150/135/95');
 });
 
+test('cambio de especie: borra la presión manual; la de un PDF queda, sin lo escrito antes', async () => {
+  const p = panel();
+  p.escribir(133, 110, 90);
+  p.c.reiniciarPresionManual();
+  assert.equal(p.campos(), '//');
+  assert.equal(p.fila(), null);
+  p.escribir(133, 110, 90);
+  await p.cargar(viejo());
+  p.nodo('clinica-pas').value = '200';
+  p.c.reiniciarPresionManual();
+  assert.equal(p.campos(), '200/183/167');
+  p.c.quitarPresionPdf();
+  assert.equal(p.campos(), '//');
+});
+
 test('perfil editado: queda en el perfil y en otra atención es sugerencia', async () => {
   const p = panel();
   p.c.seleccionarPerfil('can_sano');

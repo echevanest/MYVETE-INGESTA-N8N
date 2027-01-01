@@ -777,6 +777,7 @@ function aplicarFiliacion(payload, origen) {
   // Especie y peso se fijan sin evento: se recalcula la interpretación (Sección
   // 10) si ya está inicializada. Antes, los índices del eco, que dependen de la especie.
   actualizarEcoEspecie();
+  if (typeof window.aplicarDefectosEspecie === 'function') window.aplicarDefectosEspecie();
   if (typeof window.recalcularClasificaciones === 'function') window.recalcularClasificaciones();
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
   if (typeof window.actualizarAvisosPacienteEKG === 'function') window.actualizarAvisosPacienteEKG();
@@ -2935,6 +2936,15 @@ function actualizarAutocompletadoEKG() {
 }
 window.actualizarAutocompletadoEKG = actualizarAutocompletadoEKG;
 
+// Al cambiar la especie, la posición y el ritmo de una carga manual vuelven al valor
+// de la nueva, aunque estuvieran editados. Un PDF no se toca.
+function reiniciarDefectosEKG() {
+  estudiosEKG.filter(({ datos }) => datos.formato === FORMATO_EKG_MANUAL).forEach(({ tarjeta }) => {
+    ['posicion', 'ritmo_base'].forEach((columna) => { delete tarjeta.querySelector(`[data-columna="${columna}"]`).dataset.editado; });
+  });
+  actualizarAutocompletadoEKG();
+}
+
 // PDF y carga manual son excluyentes. Al revés también: con una carga manual
 // abierta hay que quitarla antes de subir un PDF, para no perder lo escrito.
 function actualizarExclusividadEKG() {
@@ -3328,6 +3338,13 @@ function escribirCamposPresion(valores) {
 
 function leerCamposPresion() {
   return Object.fromEntries(Object.entries(CAMPOS_PRESION).map(([clave, id]) => [clave, leerEntero(id)]));
+}
+
+// Al cambiar la especie se borra la presión escrita a mano y queda la sugerencia de la
+// nueva. La medida por un PDF se conserva, con sus correcciones.
+function reiniciarPresionManual() {
+  if (presionPdf) presionPdf.previos = {};
+  else escribirCamposPresion({});
 }
 
 // Sugerencia de cada campo: la del perfil clínico elegido o, si no tiene, la de la especie.
@@ -3794,6 +3811,25 @@ if (btnAgregarSoplo && listaSoplos && plantillaFilaSoplo) {
     fila.querySelector('select').focus();
   });
 }
+
+// --- Cambio de especie (regla de Marcelo, 2027-01-01) --------------------------
+// Los campos con valor por defecto según la especie toman el de la nueva, aunque
+// estuvieran editados a mano. Con varios soplos queda uno: serían todos iguales.
+// Lo demás (medidas, diagnóstico, textos) no se toca.
+let especieDefectos = especieActual();
+function aplicarDefectosEspecie() {
+  const especie = especieActual();
+  if (!especie || especie === especieDefectos) return;
+  especieDefectos = especie;
+  if (listaSoplos && listaSoplos.children.length) {
+    listaSoplos.replaceChildren(crearFilaSoplo());
+    sincronizarAuscCardiacaConSoplos();
+  }
+  reiniciarPresionManual();
+  reiniciarDefectosEKG();
+}
+window.aplicarDefectosEspecie = aplicarDefectosEspecie;
+if (selectEspecie) selectEspecie.addEventListener('change', aplicarDefectosEspecie);
 
 // --- Flechas de los campos numéricos con valor de referencia (8.7e) ----------
 // Con el campo vacío, el navegador arranca las flechas (↑↓ del teclado o del
