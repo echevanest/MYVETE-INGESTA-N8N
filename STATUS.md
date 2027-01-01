@@ -582,3 +582,36 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
     *   **Usar:** al escribir ":" en el campo se despliegan las etiquetas de esa sección, filtradas a medida que se escribe. Al elegir una se completa la frase, que después se puede editar.
     *   **Dictado:** tiene que ser compatible con el dictado por voz.
     *   **Objetivo:** convertir lo usado en una consulta en una plantilla reutilizable (base para la formación de perfiles, 8.2).
+
+### Prueba real v89 con gato (2027-01-01) — informe OK, guardado en Supabase sin validar
+
+**Verificación de solo lectura (ejecución 4219 de n8n):**
+
+*   **Guardado: falló.** `Upsert Tutor` dio 409: el mail de prueba ya era de otro tutor (`tutores_email_unique`). En cascada no se guardaron mascota, atención, eco, EKG ni presión. Es lo esperable al reutilizar un mail de prueba, no un bug. El tutor anterior no fue pisado; sin tablas ni buckets nuevos.
+*   **Aviso del fallo: funcionó.** `FALLO` en la planilla y mail de alerta. n8n igual marca la ejecución como `success`.
+*   **Informe: OK.** PDF en Drive `TOKIOECHEVARRIA ENERO 2027`, 570 KB (Marcelo quitó 3 imágenes de eco), con la firma nueva. Anexos en orden: presión, EKG, eco (1 / 1 / 7 hojas). Mail enviado, sin rebote en unos 2 minutos.
+*   **Lo que esta prueba no valida:** la corrección de la aorta (aorta, AI y AI/Ao llegaron vacías), ni el EKG felino ni la indexación en gato: el eco y el EKG eran de un perro (Betún).
+*   **InCardioDuo / InPulse (aclaración de Marcelo):** InPulse es la marca del equipo. InCardioDuo era el software anterior (reporte como foto) y ahora se usa InPulse ONE. Por eso la hoja dice "InPulse - Animal Health" aunque el panel detecte el formato InCardioDuo: es consistente. El archivo se cargó a propósito, y el panel lo reconoció y adjuntó el trazado.
+
+**Pendientes nuevos y ampliados (sin implementar):**
+
+22. **Repetir la prueba con gato:** usar un mail no cargado (ej. `echevanest+tokio@gmail.com`) para validar el guardado completo en Supabase.
+23. **Corrección de aorta y AI/Ao:** falta validarla en un envío real, con un PDF que traiga esos datos.
+24. **Tutores con mail compartido:** un caso real (pareja, familia) hoy falla por `tutores_email_unique` y no se guarda la consulta. En septiembre se decidió mantener el mail único (Sección J.6): revisar la decisión y definir si se reutiliza, se actualiza o se avisa.
+25. **n8n "success" con fallo interno:** evaluar si la ejecución debe marcar error cuando falla un insert, o si alcanza con la alerta actual (planilla + mail).
+26. **Presión arterial en gato:** los valores sugeridos ya existen en el panel (150/135/95). Investigar por qué no aparecieron en la prueba. Pista: los valores enviados tenían desvíos, o sea que venían de un PDF de presión.
+27. **Soplo en gato:** valores por defecto Sistólico / Basal izquierdo / 3/6.
+28. **Indexación en gato:** no aplicar la canina (LVIDDN, Ao indexado, Cornell, etc.). En la prueba se enviaron índices con paciente felino. Evaluar la alométrica felina (Häggström/Karsten) solo como referencia, no como cálculo automático.
+29. **ACVIM felino (2020):** evaluar B1/B2/C/D, fenotipos y criterios propios de gato. No reutilizar los de MMVD canino.
+30. **Especie distinta entre paciente y PDF** (ej. paciente gato, eco de perro): definir aviso o bloqueo con confirmación explícita.
+31. **Medidas de eco faltantes (amplía el 13):** FE Simpson, volúmenes (VFD/VFS, volumen AI), gasto cardíaco y VP/AP.
+    *   **VP/AP:** leerlo si viene en el PDF. Si no, permitir cargar las dos medidas en mm y calcular la relación, o cargarla a mano: a menudo el equipo no la calcula y lo hace el profesional.
+    *   **Nota importante — posible solución:** un apartado del manual con indicaciones de manejo y reglas de normalización/estandarización en consulta, para favorecer el funcionamiento del SPA.
+32. **Manual para profesionales (amplía el 11):**
+    *   Faltan 6 definiciones: imágenes obligatorias/prohibidas, mínimo y máximo, si se usa InCardioDuo, quién cambia la firma, a quién avisar, y formato/capturas.
+    *   Actualizar en el borrador 2 puntos ya resueltos en el código: InCardioDuo ahora adjunta el trazado, y la aorta está corregida (falta validarla, ver 23).
+    *   Agregar el apartado de normalización/estandarización (ver 31).
+33. **Limpieza al cierre (amplía 14, 18 y 20) — no borrar nada ahora:**
+    *   Revisar 4 tutores del 9 al 14/9 con ID MyVete y sin atenciones: podrían ser reales.
+    *   Confirmar si se borra la subcarpeta "Registro de informes".
+    *   Siguen anotados: temporales, `comparacion_optimizacion`, `PRUEBA_TRAZADO_EKG`, el perfil inactivo `bafc31ba…` y los respaldos.
