@@ -44,6 +44,20 @@ Decidido por Marcelo el 2026-12-29. Vale para los módulos nuevos; los existente
 
 - **Paciente nuevo:** valores por defecto; los que dependan de la especie van en `DEFECTOS_EXAMEN_ESPECIE`.
 - **Consulta anterior:** precarga todo menos imágenes, trazados y gráficos. La filiación solo completa lo vacío: lo que llegó de MyVete prevalece. Falta la fuente (STATUS, ítem 35).
-- **Perfil clínico:** no trae filiación personal ni estudios.
+- **Perfil clínico:** ver "Cómo se arma un perfil".
 - **PDF nuevo:** borra lo precargado de su sección antes de cargar. En eco, lo precargado que el profesional corrigió queda si el PDF no lo trae. En EKG se reemplaza el estudio entero.
 - **Limpiar:** uno por sección, visible si tiene algo cargado. Vacía todo, sin deshacer, y el bloque no sale en el informe. Tutor y mascota no lo tiene: es la identidad del informe.
+
+## Cómo se arma un perfil (regla de Marcelo, 2027-01-01)
+
+**Para la etapa del manual de usuarios: este criterio va en el manual.** Hay dos maneras, y las dos usan "Guardar Perfil":
+
+1. **Perfil mínimo:** completar solo un par de datos del formulario y guardarlo. Se guarda solo lo que cambió respecto de los valores por defecto.
+2. **Paciente típico:** cargar un paciente completo que el profesional considera representativo y guardarlo.
+
+En los dos casos se descarta solo lo que no sirve para otro paciente:
+
+- **Guarda:** especie, motivo, anamnesis, FC, FR, casillas del examen, todos los soplos, ACVIM manual, diagnóstico (lista y texto), descripción morfológica, signos visuales de corazón derecho y morfología de los flujos.
+- **No guarda:** datos del paciente ni del tutor (salvo la especie), EKG, eco, presión, imágenes, trazados, gráficos, ecografía pulmonar, indicaciones ni medicación. Tampoco "No coincide" de corazón derecho: se refiere a las medidas de ese paciente.
+- **Al cargarlo:** reemplaza todo lo que un perfil puede guardar; lo que no trae vuelve a su valor por defecto. No toca lo que un perfil no guarda.
+- **Textos libres:** se guardan como están. No escribir ahí el nombre del paciente ni del tutor.

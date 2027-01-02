@@ -57,7 +57,7 @@ function panel({ especie = 'canino', nombre = 'ZULMITA', tutor = 'Ana Prueba' } 
     entre('const PERFILES_BASE', 'renderizarPerfiles(); // estado inicial'),
     entre('// >>> PRESION-PURO', '// ---------------------------------------------------------------------------\n// 9. Examen'),
     // Examen y conclusión del perfil: se prueban en el panel real.
-    'function leerExamenPerfil() { return {}; }',
+    'function leerExamenPerfil() { return { examen: true }; } function aplicarExamenPerfil() {}',
     // Lo que depende de pdf.js se reemplaza: se prueba en Chrome con los PDF reales.
     'leerPaginasPdf = async (a) => a.paginas; dibujarBloquePresion = async (a) => { if (a.falla) throw new Error("x"); return { jpeg: a.jpeg || "SU1BR0VO", curva: true }; };',
   ].join('\n'), c);

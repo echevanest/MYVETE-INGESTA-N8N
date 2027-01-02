@@ -225,10 +225,12 @@ const CAMPOS_PERFIL = {
   pad: 'clinica-pad',
   anamnesis: 'consulta-anamnesis',
 };
-// Lo demás que conserva un perfil (regla de Marcelo, 2027-01-01): casillas del examen y
-// conclusión. Con ellos van los soplos, la auscultación cardíaca y la decisión sobre
-// "conservada". Nunca guarda datos del paciente ni del tutor, salvo la especie (es la
-// clave del guardado), ni estudios: EKG, eco o presión.
+// Lo demás que conserva un perfil (regla de Marcelo, 2027-01-01): casillas del examen,
+// conclusión y morfología de los flujos. Con ellos van los soplos, la auscultación
+// cardíaca, la decisión sobre "conservada", la descripción morfológica y los signos
+// visuales de corazón derecho. Nunca guarda datos del paciente ni del tutor, salvo la
+// especie (es la clave del guardado), ni estudios (EKG, eco o presión), ni indicaciones
+// ni medicación.
 const CAMPOS_PERFIL_EXAMEN = {
   motivo: 'consulta-motivo',
   motivo_otro: 'consulta-motivo-otro',
@@ -246,6 +248,8 @@ const CAMPOS_PERFIL_EXAMEN = {
   acvim_manual: 'interp-acvim-manual',
   diagnostico_lista: 'interp-diagnostico',
   diagnostico_texto: 'consulta-diagnostico',
+  morfo_aortica: 'interp-morfo-aortica',
+  morfo_pulmonar: 'interp-morfo-pulmonar',
 };
 const CLAVES_PRESION = ['pas', 'pam', 'pad'];
 
@@ -287,7 +291,7 @@ function aplicarPerfil(perfil) {
     if (campo && valor !== undefined && valor !== null) campo.value = valor;
   });
   // Los perfiles de fábrica y los guardados antes de esta regla no traen examen.
-  if (perfil.valores?.soplos) aplicarExamenPerfil(perfil.valores);
+  if (perfil.valores?.examen) aplicarExamenPerfil(perfil.valores);
   // Los valores se fijan sin evento: se avisa al bloque EKG (Sección 8.bis).
   if (typeof window.actualizarAutocompletadoEKG === 'function') window.actualizarAutocompletadoEKG();
 }
@@ -368,17 +372,6 @@ function valoresPerfilActivo() {
   return obtenerPerfilesPorEspecie(especie).find((p) => p.id === perfilActivo.id)?.valores || {};
 }
 
-function leerValoresFormularioParaPerfil() {
-  const valores = leerExamenPerfil();
-  ['fc', 'fr'].forEach((clave) => {
-    const campo = document.getElementById(CAMPOS_PERFIL[clave]);
-    if (campo && campo.value !== '') valores[clave] = Number(campo.value);
-  });
-  const anamnesis = document.getElementById('consulta-anamnesis').value.trim();
-  if (anamnesis !== '') valores.anamnesis = anamnesis;
-  return valores;
-}
-
 function generarIdPerfilPersonalizado(etiqueta) {
   const slug = etiqueta.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
   return `custom_${slug || 'perfil'}_${Date.now()}`;
@@ -387,7 +380,7 @@ function generarIdPerfilPersonalizado(etiqueta) {
 if (btnGuardarPerfil) {
   btnGuardarPerfil.addEventListener('click', () => {
     const especie = especieActual();
-    const valores = leerValoresFormularioParaPerfil();
+    const valores = leerExamenPerfil();
 
     let perfilSeleccionado = null;
     if (perfilActivo && perfilActivo.especie === especie) {
@@ -3918,24 +3911,68 @@ if (btnAgregarSoplo && listaSoplos && plantillaFilaSoplo) {
 }
 
 // --- Examen y conclusión de un perfil clínico (Sección 1) ----------------------
+// Campos de una sola casilla o texto: { clave: campo }.
+function camposPerfil() {
+  const { fc, fr, anamnesis } = CAMPOS_PERFIL;
+  return Object.entries({ fc, fr, anamnesis, ...CAMPOS_PERFIL_EXAMEN })
+    .map(([clave, id]) => [clave, document.getElementById(id)]);
+}
+
+// Guarda solo lo que difiere del valor por defecto: un perfil puede tener dos datos o un
+// paciente típico completo. De los signos de corazón derecho van los visuales; "No
+// coincide" se refiere a las medidas de ese paciente y no se guarda.
 function leerExamenPerfil() {
-  const valores = {};
-  Object.entries(CAMPOS_PERFIL_EXAMEN).forEach(([clave, id]) => { valores[clave] = document.getElementById(id).value.trim(); });
-  valores.soplos = leerSoplos();
-  valores.auscultacion_cardiaca = auscCardiacaTocadaAMano
-    ? checksAuscCardiaca().filter((check) => check.checked).map((check) => check.value) : null;
-  valores.conservada = decisionConservada;
+  const valores = { examen: true };
+  camposPerfil().forEach(([clave, campo]) => {
+    const valor = campo.value.trim();
+    if (valor !== valorDefecto(campo)) valores[clave] = valor;
+  });
+  const { deshabilitados, ...signos } = leerSignosHP();
+  const auscultacion = checksAuscCardiaca().filter((check) => check.checked).map((check) => check.value);
+  if (leerSoplos().length) valores.soplos = leerSoplos();
+  if (auscCardiacaTocadaAMano) valores.auscultacion_cardiaca = auscultacion;
+  if (decisionConservada) valores.conservada = decisionConservada;
+  if (leerDescripcionMorfologica()) valores.descripciones = leerDescripcionMorfologica();
+  if (Object.keys(signos).length) valores.hp_signos = signos;
   return valores;
 }
 
-// Lo que va en desplegables y textos ya lo cargó aplicarPerfil.
-function aplicarExamenPerfil(valores) {
-  grupoMotivoOtro.hidden = selectMotivo.value !== MOTIVO_OTRO;
-  auscCardiacaTocadaAMano = Array.isArray(valores.auscultacion_cardiaca);
-  if (auscCardiacaTocadaAMano) marcarAuscCardiaca(valores.auscultacion_cardiaca);
+function cargarSoplosYAuscultacion(soplos, auscultacion) {
+  auscCardiacaTocadaAMano = Array.isArray(auscultacion);
+  if (auscCardiacaTocadaAMano) marcarAuscCardiaca(auscultacion);
   listaSoplos.replaceChildren();
-  valores.soplos.forEach(agregarSoplo);
+  soplos.forEach(agregarSoplo);
   actualizarSoplos();
+}
+
+function cargarMorfologia(descripciones) {
+  checksMorfologia().forEach((check) => { check.checked = false; });
+  const libres = descripciones.filter(({ subgrupo, opcion }) => {
+    const check = checksMorfologia().find((c) => c.dataset.subgrupo === subgrupo && c.value === opcion);
+    if (check) check.checked = true;
+    return !check;
+  });
+  document.getElementById('morfologia-texto').value = libres.map(({ opcion }) => opcion).join('\n');
+}
+
+// Signos visuales. Con alguno, la sección queda habilitada, igual que al marcarlo a mano.
+function cargarSignosHP(signos) {
+  const selects = Array.from(hpSignosVisuales.querySelectorAll('select[data-sitio]'));
+  selects.forEach((select) => {
+    select.value = { true: 'si', false: 'no' }[signos[select.dataset.sitio]?.[select.dataset.clave]] || '';
+  });
+  if (selects.some((select) => select.value)) selectHpSeccion.value = 'habilitada';
+  else if (selectHpSeccion.value === 'habilitada') selectHpSeccion.value = 'auto';
+}
+
+// Lo que va en casillas y textos ya lo cargó aplicarPerfil. El perfil reemplaza: lo que no
+// trae vuelve a su valor por defecto, para no mezclar dos perfiles.
+function aplicarExamenPerfil(valores) {
+  camposPerfil().forEach(([clave, campo]) => { if (!(clave in valores)) campo.value = valorDefecto(campo); });
+  grupoMotivoOtro.hidden = selectMotivo.value !== MOTIVO_OTRO;
+  cargarSoplosYAuscultacion(valores.soplos || [], valores.auscultacion_cardiaca);
+  cargarMorfologia(valores.descripciones || []);
+  cargarSignosHP(valores.hp_signos || {});
   decisionConservada = valores.conservada || null;
   recalcularClasificaciones();
 }
@@ -3951,21 +3988,26 @@ function aplicarExamenPerfil(valores) {
 // (CATALOGO_EXAMEN o index.html). Soplo, presión y EKG tienen sus propias tablas.
 const DEFECTOS_EXAMEN_ESPECIE = { canino: {}, felino: {} };
 
-function aplicarDefectosExamen(especie) {
+// Valor con el que arranca un campo en la especie elegida.
+function valorDefecto(campo) {
+  const general = campo.dataset.catalogo ? CATALOGO_EXAMEN[campo.dataset.catalogo].default : campo.defaultValue;
+  return String(DEFECTOS_EXAMEN_ESPECIE[especieActual()]?.[campo.id] ?? general ?? '');
+}
+
+function aplicarDefectosExamen() {
   new Set(Object.values(DEFECTOS_EXAMEN_ESPECIE).flatMap(Object.keys)).forEach((id) => {
     const campo = document.getElementById(id);
-    const general = campo.dataset.catalogo ? CATALOGO_EXAMEN[campo.dataset.catalogo].default : campo.defaultValue;
-    campo.value = DEFECTOS_EXAMEN_ESPECIE[especie][id] ?? general;
+    campo.value = valorDefecto(campo);
   });
 }
-if (especieActual()) aplicarDefectosExamen(especieActual());
+if (especieActual()) aplicarDefectosExamen();
 
 let especieDefectos = especieActual();
 function aplicarDefectosEspecie() {
   const especie = especieActual();
   if (!especie || especie === especieDefectos) return;
   especieDefectos = especie;
-  aplicarDefectosExamen(especie);
+  aplicarDefectosExamen();
   const cantidad = listaSoplos.children.length;
   listaSoplos.replaceChildren();
   for (let i = 0; i < cantidad; i += 1) agregarSoplo();
@@ -5290,14 +5332,9 @@ function precargarConsultaAnterior(anterior) {
     ponerValor('interp-morfo-pulmonar', examen.morfo_pulmonar);
 
     const signos = examen.hp_signos || {};
-    controlesHP().forEach((control) => {
-      if (control.type === 'checkbox') {
-        control.checked = (signos.deshabilitados || []).includes(control.dataset.item);
-        return;
-      }
-      const signo = signos[control.dataset.sitio]?.[control.dataset.clave];
-      control.value = { true: 'si', false: 'no' }[signo] || '';
-      if (control.value) selectHpSeccion.value = 'habilitada';
+    cargarSignosHP(signos);
+    controlesHP().filter((control) => control.type === 'checkbox').forEach((check) => {
+      check.checked = (signos.deshabilitados || []).includes(check.dataset.item);
     });
     const hallazgos = examen.eco_pulmonar_hallazgos || [];
     Array.from(selectEcoPulmonar.options).forEach((opcion) => { opcion.selected = hallazgos.includes(opcion.value); });
@@ -5306,7 +5343,8 @@ function precargarConsultaAnterior(anterior) {
     const soplos = examen.soplos || [];
     const auscultacion = examen.auscultacion_cardiaca || [];
     const automatica = soplos.length ? '' : AUSC_CARDIACA_NORMAL;
-    aplicarExamenPerfil({ soplos, auscultacion_cardiaca: auscultacion.join() === automatica ? null : auscultacion });
+    grupoMotivoOtro.hidden = selectMotivo.value !== MOTIVO_OTRO;
+    cargarSoplosYAuscultacion(soplos, auscultacion.join() === automatica ? null : auscultacion);
     // CRITERIOS §0.3: la última consulta completa lo que falte para clasificar.
     window.historialUltimaConsulta = examen;
   }
@@ -5318,11 +5356,7 @@ function precargarConsultaAnterior(anterior) {
       }))));
   }
 
-  (anterior.descripciones || []).forEach(({ subgrupo, opcion }) => {
-    const check = checksMorfologia().find((c) => c.dataset.subgrupo === subgrupo && c.value === opcion);
-    if (check) check.checked = true;
-    else ponerValor('morfologia-texto', [leerTexto('morfologia-texto'), opcion].filter(Boolean).join('\n'));
-  });
+  if (anterior.descripciones) cargarMorfologia(anterior.descripciones);
 
   if (anterior.datos_ecocardiografia) {
     const eco = filtrarIndicesPorEspecie(anterior.datos_ecocardiografia, especieActual());
