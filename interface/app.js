@@ -1840,6 +1840,18 @@ function campoEcoTieneValor(campo) {
   return true;
 }
 
+function camposEco() {
+  return Array.from(document.querySelectorAll('#bloque-ecocardiografia .campo-eco'));
+}
+
+function vaciarCamposEco(campos) {
+  campos.forEach((campo) => {
+    campo.value = '';
+    delete campo.dataset.precargado;
+    delete campo.dataset.auto;
+  });
+}
+
 function actualizarVisibilidadTodosEco() {
   const bloque = document.getElementById('bloque-ecocardiografia');
   if (!bloque) return;
@@ -1870,6 +1882,7 @@ if (bloqueEcoInteractivo) {
   bloqueEcoInteractivo.addEventListener('input', (evento) => {
     const campo = evento.target;
     if (!campo.classList || !campo.classList.contains('campo-eco')) return;
+    delete campo.dataset.precargado; // lo corrigió el profesional
     if (CAMPOS_CRUDOS_INDICES_ECO.includes(campo.id)) {
       recalcularIndicesEcoDesdeFormulario();
     } else {
@@ -1926,6 +1939,8 @@ if (inputEcoPdf) {
         return;
       }
 
+      // Lo precargado de la consulta anterior no se mezcla con el estudio nuevo.
+      vaciarCamposEco(camposEco().filter((campo) => campo.dataset.precargado));
       ecoLviddnPdf = leidos.dvid_indexado;
       const llenos = autollenarCamposEco(datos);
       const indices = recalcularIndicesEcoDesdeFormulario();
@@ -1959,6 +1974,7 @@ if (inputEcoPdf) {
       ecoLeyendo = false;
       input.disabled = false;
       input.value = ''; // permite volver a elegir el mismo archivo
+      window.actualizarBotonesLimpiar?.();
     }
   });
 }
@@ -2859,7 +2875,7 @@ function paginasAdjuntasEKG() {
 // Estado del trazado en la tarjeta: qué se adjunta, y si falta confirmar.
 function actualizarTrazadoEKG(estudio) {
   const { tarjeta, trazados, difiere, confirmado, errorTrazado, datos } = estudio;
-  if (datos.formato === FORMATO_EKG_MANUAL) return;
+  if (datos.formato === FORMATO_EKG_MANUAL || estudio.precargado) return;
   const adjuntos = ekgPaginasAdjuntas([estudio]);
   let texto;
   if (errorTrazado) texto = `⚠️ No se pudo preparar el trazado (${errorTrazado}). El informe sale sin él.`;
@@ -2938,7 +2954,8 @@ const CAMPOS_EKG = [
   { columna: 'defecto_conduccion_iv', etiqueta: 'Defecto de conducción IV', tipo: 'checkbox' },
 ];
 
-// { datos, tarjeta, trazados, errorTrazado, difiere, confirmado }, uno por PDF o carga manual
+// { datos, tarjeta, trazados, errorTrazado, difiere, confirmado, precargado }, uno por PDF,
+// carga manual o estudio de la consulta anterior
 const estudiosEKG = [];
 let ekgLeyendo = 0; // PDF en lectura: no se puede enviar hasta que terminen
 let ekgOmitido = false; // botón "Omitir": no se guarda ni se informa nada del EKG
@@ -2972,8 +2989,10 @@ function reiniciarDefectosEKG() {
 // PDF y carga manual son excluyentes. Al revés también: con una carga manual
 // abierta hay que quitarla antes de subir un PDF, para no perder lo escrito.
 function actualizarExclusividadEKG() {
-  const hayManual = estudiosEKG.some(({ datos }) => datos.formato === FORMATO_EKG_MANUAL);
-  const hayPdf = estudiosEKG.length > 0 && !hayManual;
+  // Un estudio precargado no bloquea nada: lo reemplaza el que se cargue.
+  const nuevos = estudiosEKG.filter(({ precargado }) => !precargado);
+  const hayManual = nuevos.some(({ datos }) => datos.formato === FORMATO_EKG_MANUAL);
+  const hayPdf = nuevos.length > 0 && !hayManual;
   document.getElementById('ekg-manual').hidden = hayPdf || ekgLeyendo > 0;
   document.getElementById('ekg-pdf-input').disabled = hayManual;
   document.getElementById('ekg-aviso-manual').hidden = !hayManual;
@@ -3095,12 +3114,24 @@ function leerCampoEKG(control) {
   return control.value.trim() || null;
 }
 
-function agregarEstudioEKG(datos, { trazados = [], errorTrazado = null } = {}) {
+function quitarEstudiosEKG(estudios) {
+  detenerDictadoActivo();
+  estudios.forEach((estudio) => {
+    estudiosEKG.splice(estudiosEKG.indexOf(estudio), 1);
+    estudio.tarjeta.remove();
+  });
+  actualizarExclusividadEKG();
+}
+
+// Un estudio nuevo reemplaza a los precargados de la consulta anterior.
+function agregarEstudioEKG(datos, { trazados = [], errorTrazado = null, precargado = false } = {}) {
+  if (!precargado) quitarEstudiosEKG(estudiosEKG.filter((estudio) => estudio.precargado));
   ekgContador += 1;
   const numero = ekgContador;
   const tarjeta = document.getElementById('plantilla-ekg').content.cloneNode(true).firstElementChild;
   const manual = datos.formato === FORMATO_EKG_MANUAL;
   tarjeta.querySelector('.ekg-archivo').textContent = manual ? 'Carga manual (sin PDF)' : datos.archivo_original;
+  if (precargado) tarjeta.querySelector('.ekg-archivo').textContent = 'Consulta anterior (solo datos, sin trazado)';
   // Paciente y tutor no se repiten acá: los del PDF solo se usan para el aviso.
   tarjeta.querySelector('.ekg-identificacion').textContent = datos.codigo_referencia ? `Ref. ${datos.codigo_referencia}` : '';
   tarjeta.querySelector('.ekg-principal').checked = estudiosEKG.length === 0;
@@ -3123,7 +3154,10 @@ function agregarEstudioEKG(datos, { trazados = [], errorTrazado = null } = {}) {
   if (!manual) for (const columna of Object.keys(TEXTOS_EKG)) armarTextoEKG(tarjeta, columna, datos[columna], numero);
   tarjeta.querySelectorAll('.btn-dictado').forEach(prepararBotonDictado);
 
-  const estudio = { datos, tarjeta, trazados, errorTrazado, difiere: '', confirmado: false };
+  // Lo precargado ya es un valor cargado: el autocompletado no lo cambia.
+  if (precargado) tarjeta.querySelectorAll('[data-columna]').forEach((control) => { control.dataset.editado = 'si'; });
+
+  const estudio = { datos, tarjeta, trazados, errorTrazado, difiere: '', confirmado: false, precargado };
   estudiosEKG.push(estudio);
   armarTrazadoEKG(estudio);
   tarjeta.querySelector('.ekg-quitar').addEventListener('click', () => {
@@ -3202,7 +3236,7 @@ if (inputEkgPdf) {
             continue;
           }
           const datos = { ...lectura.estudio, archivo_original: archivo.name };
-          const repetido = estudiosEKG.some(({ datos: d }) => (datos.codigo_referencia
+          const repetido = estudiosEKG.some(({ datos: d, precargado }) => !precargado && (datos.codigo_referencia
             ? d.codigo_referencia === datos.codigo_referencia && d.pdf_nombre === datos.pdf_nombre
             : d.archivo_original === datos.archivo_original));
           if (repetido) {
@@ -3222,6 +3256,7 @@ if (inputEkgPdf) {
     } finally {
       ekgLeyendo -= 1;
       actualizarExclusividadEKG();
+      window.actualizarBotonesLimpiar?.();
     }
     escribirLog(mensajes.join('\n'));
   });
@@ -3543,6 +3578,7 @@ if (inputPresionPdf) {
       presionLeyendo = false;
       inputPresionPdf.disabled = false;
       inputPresionPdf.value = ''; // permite volver a elegir el mismo archivo
+      window.actualizarBotonesLimpiar?.();
     }
   });
   document.getElementById('presion-quitar').addEventListener('click', quitarPresionPdf);
@@ -3909,11 +3945,27 @@ function aplicarExamenPerfil(valores) {
 // estuvieran editados a mano. Con varios soplos queda la misma cantidad de renglones,
 // cada uno con el foco que tendría al agregarlo; si no le toca ninguno, queda a elegir.
 // Lo demás (medidas, diagnóstico, textos) no se toca.
+//
+// Valores por defecto de paciente nuevo que dependen de la especie: { <id del campo>: valor }.
+// Vacía hasta tener la lista de Marcelo. Lo que no esté acá usa el valor general
+// (CATALOGO_EXAMEN o index.html). Soplo, presión y EKG tienen sus propias tablas.
+const DEFECTOS_EXAMEN_ESPECIE = { canino: {}, felino: {} };
+
+function aplicarDefectosExamen(especie) {
+  new Set(Object.values(DEFECTOS_EXAMEN_ESPECIE).flatMap(Object.keys)).forEach((id) => {
+    const campo = document.getElementById(id);
+    const general = campo.dataset.catalogo ? CATALOGO_EXAMEN[campo.dataset.catalogo].default : campo.defaultValue;
+    campo.value = DEFECTOS_EXAMEN_ESPECIE[especie][id] ?? general;
+  });
+}
+if (especieActual()) aplicarDefectosExamen(especieActual());
+
 let especieDefectos = especieActual();
 function aplicarDefectosEspecie() {
   const especie = especieActual();
   if (!especie || especie === especieDefectos) return;
   especieDefectos = especie;
+  aplicarDefectosExamen(especie);
   const cantidad = listaSoplos.children.length;
   listaSoplos.replaceChildren();
   for (let i = 0; i < cantidad; i += 1) agregarSoplo();
@@ -4835,6 +4887,7 @@ function recalcularClasificaciones() {
   actualizarEstadoConservada(ctx);
   renderizarDisclaimers(resultados);
   renderizarSignosNumericos(evaluacion);
+  window.actualizarBotonesLimpiar?.();
   return resultados;
 }
 
@@ -5042,6 +5095,7 @@ if (interpDisclaimers) {
     const campo = document.getElementById(`eco-${input.dataset.columna}`);
     if (!campo) return;
     campo.value = input.value;
+    delete campo.dataset.precargado;
     recalcularIndicesEcoDesdeFormulario();
     recalcularClasificaciones();
   });
@@ -5065,3 +5119,231 @@ if (campoAnamnesis) campoAnamnesis.addEventListener('input', recalcularClasifica
 // correr antes de que esta sección se haya inicializado.
 window.recalcularClasificaciones = recalcularClasificaciones;
 recalcularClasificaciones();
+
+// ---------------------------------------------------------------------------
+// 11. Consulta anterior y "Limpiar" por sección (regla de Marcelo, 2027-01-01)
+// ---------------------------------------------------------------------------
+// Tres puntos de partida: paciente nuevo (valores por defecto), consulta anterior
+// (precargarConsultaAnterior) o perfil clínico (Sección 1). Sobre cualquiera, un PDF
+// nuevo reemplaza lo precargado de su sección y lo último que edita el profesional vale.
+function ponerValor(id, valor) {
+  const campo = document.getElementById(id);
+  const texto = valor == null ? '' : String(valor);
+  // Una opción vieja, que ya no está en la lista, se agrega para no perderla.
+  if (campo.tagName === 'SELECT' && !Array.from(campo.options).some((o) => o.value === texto)) {
+    campo.append(new Option(texto, texto));
+  }
+  campo.value = texto;
+}
+
+const CAMPOS_CONSULTA = ['consulta-motivo', 'consulta-motivo-otro', 'consulta-anamnesis'];
+const CAMPOS_CONSTANTES = ['clinica-fc', 'clinica-fr', 'clinica-fr-tipo', 'clinica-mucosas'];
+const CAMPOS_EXAMEN = Object.fromEntries([
+  'sensorio', 'pulso_femoral', 'reflejo_tusigeno', 'hidratacion', 'tllc', 'sucusion',
+  'auscultacion_pulmonar_patron', 'auscultacion_pulmonar_amplitud', 'auscultacion_pulmonar_sltb',
+].map((clave) => [clave, CAMPOS_PERFIL_EXAMEN[clave]]));
+const CAMPOS_INTERPRETACION = [
+  'interp-acvim-manual', 'interp-morfo-aortica', 'interp-morfo-pulmonar', 'interp-diagnostico', 'consulta-diagnostico',
+];
+
+const hayValor = (ids) => ids.some((id) => document.getElementById(id).value.trim() !== '');
+const vaciar = (ids) => ids.forEach((id) => { document.getElementById(id).value = ''; });
+const ocultarLog = (id) => { document.getElementById(id).hidden = true; };
+const checksMorfologia = () => Array.from(morfologiaOpciones.querySelectorAll('input'));
+const controlesHP = () => Array.from(bloqueCorazonDerecho.querySelectorAll('select[data-sitio], input[data-item]'));
+
+function limpiarPresion() {
+  presionPdf = null;
+  escribirCamposPresion({});
+  ocultarLog('presion-pdf-log');
+  actualizarAvisosPresion();
+}
+const hayPresion = () => !presionLeyendo && (hayPresionPdf() || hayValor(Object.values(CAMPOS_PRESION)));
+
+// Cada sección: si tiene algo cargado (muestra el botón) y cómo se vacía.
+const SECCIONES_LIMPIAR = {
+  medicacion: {
+    hay: () => listaMedicacion.children.length > 0,
+    limpiar: () => LISTAS_MEDICACION.forEach((lista) => lista.replaceChildren()),
+  },
+  consulta: {
+    hay: () => hayValor(CAMPOS_CONSULTA),
+    limpiar: () => { vaciar(CAMPOS_CONSULTA); grupoMotivoOtro.hidden = true; },
+  },
+  // La presión sale en el informe dentro de las constantes.
+  constantes: {
+    hay: () => !presionLeyendo && (hayValor(CAMPOS_CONSTANTES) || hayPresion()),
+    limpiar: () => { vaciar(CAMPOS_CONSTANTES); limpiarPresion(); },
+  },
+  presion: { hay: hayPresion, limpiar: limpiarPresion },
+  examen: {
+    hay: () => hayValor(Object.values(CAMPOS_EXAMEN)) || listaSoplos.children.length > 0
+      || checksAuscCardiaca().some((check) => check.checked),
+    limpiar: () => {
+      vaciar(Object.values(CAMPOS_EXAMEN));
+      listaSoplos.replaceChildren();
+      auscCardiacaTocadaAMano = true; // si no, volvería sola a "Normal"
+      marcarAuscCardiaca([]);
+      actualizarSoplos();
+    },
+  },
+  eco: {
+    hay: () => !ecoLeyendo && (ecoPdf !== null || camposEco().some(campoEcoTieneValor)),
+    limpiar: () => {
+      vaciarCamposEco(camposEco());
+      ecoLviddnPdf = null;
+      ecoPdf = null;
+      ocultarLog('eco-pdf-log');
+      armarMiniaturasEco();
+      actualizarImagenesEco();
+      actualizarVisibilidadTodosEco();
+    },
+  },
+  morfologia: {
+    hay: () => leerDescripcionMorfologica() !== null,
+    limpiar: () => {
+      checksMorfologia().forEach((check) => { check.checked = false; });
+      vaciar(['morfologia-texto']);
+    },
+  },
+  ekg: {
+    hay: () => ekgLeyendo === 0 && estudiosEKG.length > 0,
+    limpiar: () => { quitarEstudiosEKG([...estudiosEKG]); ocultarLog('ekg-pdf-log'); },
+  },
+  eco_pulmonar: {
+    hay: () => selectEcoPulmonar.selectedOptions.length > 0,
+    limpiar: () => {
+      Array.from(selectEcoPulmonar.options).forEach((opcion) => { opcion.selected = false; });
+      ecoPulmonarActivada = false;
+      bloqueEcoPulmonar.open = false; // al abrirlo se vuelve a activar
+    },
+  },
+  interpretacion: {
+    hay: () => hayValor(CAMPOS_INTERPRETACION) || selectHpSeccion.value !== 'auto'
+      || Object.keys(leerSignosHP()).length > 0,
+    limpiar: () => {
+      vaciar(CAMPOS_INTERPRETACION);
+      selectHpSeccion.value = 'auto';
+      controlesHP().forEach((control) => { if (control.type === 'checkbox') control.checked = false; else control.value = ''; });
+      decisionConservada = null;
+    },
+  },
+  indicaciones: {
+    hay: () => hayValor(['consulta-indicaciones']),
+    limpiar: () => vaciar(['consulta-indicaciones']),
+  },
+};
+
+// Se asigna a window recién acá: recalcularClasificaciones corre antes, durante la carga.
+window.actualizarBotonesLimpiar = () => {
+  document.querySelectorAll('[data-limpiar]').forEach((boton) => {
+    boton.hidden = !SECCIONES_LIMPIAR[boton.dataset.limpiar].hay();
+  });
+};
+
+document.querySelectorAll('[data-limpiar]').forEach((boton) => {
+  boton.addEventListener('click', () => {
+    // abort y no stop: lo último dictado no vuelve a escribirse en lo que se vacía.
+    if (dictadoActivo) dictadoActivo.recognition.abort();
+    SECCIONES_LIMPIAR[boton.dataset.limpiar].limpiar();
+    actualizarAutocompletadoEKG();
+    recalcularClasificaciones();
+  });
+});
+// Después de los demás listeners del mismo evento.
+['input', 'change', 'click'].forEach((tipo) => {
+  document.addEventListener(tipo, () => setTimeout(window.actualizarBotonesLimpiar, 0));
+});
+
+// Carga los datos de la consulta anterior del paciente. `anterior` tiene la forma del
+// payload (Sección 5); cada bloque es opcional. No trae imágenes, trazados ni gráficos.
+// PENDIENTE: todavía nadie la llama. Falta el webhook de n8n que devuelva esos datos.
+function precargarConsultaAnterior(anterior) {
+  const { filiacion = {}, examen_clinico: examen, datos_presion: presion } = anterior;
+
+  // Filiación: solo completa lo vacío. Lo que llegó de MyVete hoy es más nuevo.
+  const faltan = (datos, prefijo) => Object.fromEntries(Object.entries(datos || {})
+    .filter(([clave]) => !document.getElementById(`${prefijo}-${clave}`)?.value));
+  const mascota = faltan(filiacion.mascota, 'paciente');
+  mascota.especie = especieConfirmada ? especieActual() : filiacion.mascota?.especie || especieActual();
+  aplicarFiliacion({ tutor: faltan(filiacion.tutor, 'tutor'), mascota }, 'consulta anterior');
+
+  if (examen) {
+    const motivoDeLista = !examen.motivo || CATALOGO_EXAMEN.motivo.opciones.includes(examen.motivo);
+    ponerValor('consulta-motivo', motivoDeLista ? examen.motivo : MOTIVO_OTRO);
+    ponerValor('consulta-motivo-otro', motivoDeLista ? '' : examen.motivo);
+    ponerValor('consulta-anamnesis', examen.anamnesis);
+    ponerValor('clinica-fc', examen.fc_numero);
+    ponerValor('clinica-fr', examen.fr_numero);
+    ponerValor('clinica-fr-tipo', examen.fr_tipo);
+    ponerValor('clinica-mucosas', examen.mucosas);
+    Object.entries(CAMPOS_EXAMEN).forEach(([clave, id]) => ponerValor(id, examen[clave]));
+    ponerValor('consulta-indicaciones', examen.indicaciones);
+
+    // El diagnóstico viaja en una sola clave: el de lista en el primer renglón.
+    const renglones = (examen.diagnostico || '').split('\n');
+    const deLista = DIAGNOSTICOS_INTERPRETACION.some(([, opciones]) => opciones.includes(renglones[0]));
+    ponerValor('interp-diagnostico', deLista ? renglones.shift() : '');
+    ponerValor('consulta-diagnostico', renglones.join('\n'));
+    ponerValor('interp-acvim-manual', examen.acvim_origen === 'manual' ? examen.acvim_estadio : '');
+    ponerValor('interp-morfo-aortica', examen.morfo_aortica);
+    ponerValor('interp-morfo-pulmonar', examen.morfo_pulmonar);
+
+    const signos = examen.hp_signos || {};
+    controlesHP().forEach((control) => {
+      if (control.type === 'checkbox') {
+        control.checked = (signos.deshabilitados || []).includes(control.dataset.item);
+        return;
+      }
+      const signo = signos[control.dataset.sitio]?.[control.dataset.clave];
+      control.value = { true: 'si', false: 'no' }[signo] || '';
+      if (control.value) selectHpSeccion.value = 'habilitada';
+    });
+    const hallazgos = examen.eco_pulmonar_hallazgos || [];
+    Array.from(selectEcoPulmonar.options).forEach((opcion) => { opcion.selected = hallazgos.includes(opcion.value); });
+    ecoPulmonarActivada = hallazgos.length > 0;
+
+    const soplos = examen.soplos || [];
+    const auscultacion = examen.auscultacion_cardiaca || [];
+    const automatica = soplos.length ? '' : AUSC_CARDIACA_NORMAL;
+    aplicarExamenPerfil({ soplos, auscultacion_cardiaca: auscultacion.join() === automatica ? null : auscultacion });
+    // CRITERIOS §0.3: la última consulta completa lo que falte para clasificar.
+    window.historialUltimaConsulta = examen;
+  }
+
+  if (anterior.medicacion) {
+    LISTAS_MEDICACION.forEach((lista) => lista.replaceChildren(...anterior.medicacion
+      .map(({ medicamento, dosis, frecuencia }) => crearFilaMedicamento({
+        medicamento: medicamento || '', dosis: dosis || '', frecuencia: frecuencia || '', estado: 'continua',
+      }))));
+  }
+
+  (anterior.descripciones || []).forEach(({ subgrupo, opcion }) => {
+    const check = checksMorfologia().find((c) => c.dataset.subgrupo === subgrupo && c.value === opcion);
+    if (check) check.checked = true;
+    else ponerValor('morfologia-texto', [leerTexto('morfologia-texto'), opcion].filter(Boolean).join('\n'));
+  });
+
+  if (anterior.datos_ecocardiografia) {
+    const eco = filtrarIndicesPorEspecie(anterior.datos_ecocardiografia, especieActual());
+    ecoLviddnPdf = eco.dvid_indexado ?? null;
+    autollenarCamposEco(eco);
+    recalcularIndicesEcoDesdeFormulario();
+    camposEco().filter(campoEcoTieneValor).forEach((campo) => { campo.dataset.precargado = 'si'; });
+    // Si AT:ET salía de AT y ET, sigue recalculándose con ellos.
+    const atEt = document.getElementById('eco-at_et_pulmonar');
+    if (atEt.value && num2(atEt.value) === r2(num2(eco.at_pulmonar) / num2(eco.et_pulmonar))) atEt.dataset.auto = '1';
+  }
+
+  // Solo las medias: los desvíos y textos del PDF viejo no se ven en el panel.
+  if (presion) escribirCamposPresion({ pas: presion.pas_media, pam: presion.pam_media, pad: presion.pad_media });
+
+  (anterior.datos_ekg || []).forEach(({ id, atencion_id, profesional_id, created_at, principal, ...datos }) => {
+    agregarEstudioEKG(datos, { precargado: true });
+    if (principal) estudiosEKG[estudiosEKG.length - 1].tarjeta.querySelector('.ekg-principal').checked = true;
+  });
+
+  recalcularClasificaciones();
+}
+window.precargarConsultaAnterior = precargarConsultaAnterior;
+window.actualizarBotonesLimpiar();

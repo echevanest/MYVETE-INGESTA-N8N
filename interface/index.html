@@ -89,6 +89,7 @@
     -->
     <section id="bloque-medicacion" data-modo="lectura">
       <h2>Tratamiento crónico</h2>
+      <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="medicacion" hidden>Limpiar medicación</button>
       <ul id="lista-medicacion" class="lista-medicacion">
         <!-- Filas inyectadas por app.js: desde el historial recuperado de n8n (estado "continua")
              o agregadas manualmente por el médico (estado "nueva", botón de abajo). -->
@@ -192,6 +193,8 @@
         <span id="aviso-anamnesis" class="campo-aviso">No incluir el diagnóstico: se carga más abajo, en "Interpretación diagnóstica".</span>
       </label>
 
+      <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="consulta" hidden>Limpiar motivo y anamnesis</button>
+
       <!-- 3. Constantes fisiológicas (8.7k): encabezan el examen clínico, todas
            juntas — FC, FR + tipo, PAS, PAM, PAD y Mucosas. Solo cambia el orden
            en pantalla: ids y payload son los mismos. Los ids clinica-fc /
@@ -201,6 +204,7 @@
            no es un valor cargado. En PAS/PAM/PAD la referencia y el "Ej:"
            cambian con la especie; si no se editan, no se guardan ni se informan. -->
       <h3 class="subtitulo-examen">Constantes fisiológicas</h3>
+      <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="constantes" hidden>Limpiar constantes y presión</button>
       <div class="grid-constantes">
         <label class="campo-label">
           Frecuencia cardíaca (lpm)
@@ -235,6 +239,7 @@
             <input type="file" id="presion-pdf-input" accept=".pdf" />
             <button type="button" id="presion-quitar" class="btn-icono btn-eliminar" title="Quitar el PDF de presión" aria-label="Quitar el PDF de presión" hidden>✕</button>
           </div>
+          <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="presion" hidden>Limpiar presión</button>
           <pre id="presion-pdf-log" class="eco-pdf-log" role="status" hidden></pre>
           <p id="presion-aviso-paciente" class="campo-aviso" role="status" hidden></p>
           <p id="presion-anexo-estado" class="ekg-trazado-estado" role="status" hidden></p>
@@ -259,6 +264,7 @@
       <!-- 4. Soplos. Los renglones los arma app.js (Sección 9) desde
            #plantilla-fila-soplo. -->
       <h3 class="subtitulo-examen">Examen clínico</h3>
+      <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="examen" hidden>Limpiar examen clínico</button>
       <div class="campo-ancho bloque-soplos">
         <span class="campo-label">Soplos</span>
         <ul id="lista-soplos" class="lista-soplos"></ul>
@@ -353,6 +359,7 @@
       </dialog>
       <details id="bloque-ecocardiografia" class="bloque-metrico">
         <summary>Ecocardiograma</summary>
+        <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="eco" hidden>Limpiar ecocardiograma</button>
 
         <div class="eco-pdf-carga">
           <input type="file" id="eco-pdf-input" accept=".pdf" />
@@ -621,6 +628,7 @@
            nada cargado viaja null. -->
       <details id="bloque-morfologia" class="bloque-metrico">
         <summary>Descripción morfológica</summary>
+        <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="morfologia" hidden>Limpiar descripción morfológica</button>
         <div id="morfologia-opciones"></div>
         <label class="campo-label campo-ancho">
           Descripción (texto o dictado)
@@ -641,6 +649,7 @@
           <span id="ekg-aviso-omitido" class="campo-aviso" role="status" hidden>Electrocardiograma omitido: no se guarda ni sale en el informe.</span>
         </div>
         <div id="ekg-contenido">
+        <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="ekg" hidden>Limpiar electrocardiograma</button>
         <div class="eco-pdf-carga">
           <input type="file" id="ekg-pdf-input" accept=".pdf" multiple aria-label="PDF del electrocardiograma" />
           <button type="button" id="ekg-manual" class="btn btn-secundario">Cargar a mano (sin PDF)</button>
@@ -704,6 +713,7 @@
            nunca se abrió). -->
       <details id="bloque-eco-pulmonar" class="bloque-metrico">
         <summary>Ecografía pulmonar</summary>
+        <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="eco_pulmonar" hidden>Limpiar ecografía pulmonar</button>
         <label class="campo-label campo-ancho">
           Hallazgos (selección múltiple: Ctrl / ⌘ + clic)
           <select id="eco-pulmonar-hallazgos" class="input-control" multiple size="8"></select>
@@ -727,6 +737,7 @@
       </dialog>
       <details id="bloque-interpretacion" class="bloque-metrico" open>
         <summary>Interpretación diagnóstica</summary>
+        <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="interpretacion" hidden>Limpiar interpretación y diagnóstico</button>
         <pre id="interp-resultados" class="interp-resultados"></pre>
         <div id="interp-disclaimers" class="interp-disclaimers"></div>
 
@@ -805,6 +816,8 @@
           <button type="button" class="btn btn-secundario btn-dictado" data-target="consulta-indicaciones">🎙️ Dictar</button>
         </div>
       </label>
+
+      <button type="button" class="btn btn-secundario btn-limpiar" data-limpiar="indicaciones" hidden>Limpiar indicaciones</button>
 
       <!-- Medicación dentro de Indicaciones (8.7i): es la misma lista que
            "Tratamiento crónico", mostrada otra vez. app.js (Sección 3) mantiene

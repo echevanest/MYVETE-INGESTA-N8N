@@ -39,3 +39,11 @@ Decidido por Marcelo el 2026-12-29. Vale para los módulos nuevos; los existente
 - Los números salen solo del texto del PDF, nunca de la imagen.
 - Si el paciente no coincide, avisa en el panel y pregunta “¿Estás seguro?” al enviar, igual que presión.
 - El límite de 12 MB del envío suma eco, presión y EKG.
+
+## Puntos de partida y "Limpiar" (`app.js`, Secciones 9 y 11, 2027-01-01)
+
+- **Paciente nuevo:** valores por defecto; los que dependan de la especie van en `DEFECTOS_EXAMEN_ESPECIE`.
+- **Consulta anterior:** precarga todo menos imágenes, trazados y gráficos. La filiación solo completa lo vacío: lo que llegó de MyVete prevalece. Falta la fuente (STATUS, ítem 35).
+- **Perfil clínico:** no trae filiación personal ni estudios.
+- **PDF nuevo:** borra lo precargado de su sección antes de cargar. En eco, lo precargado que el profesional corrigió queda si el PDF no lo trae. En EKG se reemplaza el estudio entero.
+- **Limpiar:** uno por sección, visible si tiene algo cargado. Vacía todo, sin deshacer, y el bloque no sale en el informe. Tutor y mascota no lo tiene: es la identidad del informe.

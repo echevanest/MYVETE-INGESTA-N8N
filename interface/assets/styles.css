@@ -295,6 +295,12 @@ select.campo-frecuencia:focus {
   color: #33475b;
 }
 
+/* "Limpiar" de cada sección: solo se ve si la sección tiene algo cargado. */
+.btn-limpiar {
+  margin: 0.25rem 0 0.6rem;
+  color: #b3261e;
+}
+
 .btn-primario {
   border-color: #2e6fe0;
   background: #2e6fe0;

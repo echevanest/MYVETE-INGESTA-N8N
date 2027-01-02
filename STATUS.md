@@ -624,3 +624,6 @@ SPA (`interface/`) y n8n (`lkOwTFmVTZu7EMoU`). No se tocó Supabase: las claves 
     *   Siguen anotados: temporales, `comparacion_optimizacion`, `PRUEBA_TRAZADO_EKG`, el perfil inactivo `bafc31ba…` y los respaldos.
 34. **Descripción morfológica (2027-01-01) — depurar y refinar, vinculado al ítem 21 (banco de frases por etiquetas):** distribución por válvula, opción mixta y textos.
     *   **n8n listo (v90, publicada el 2027-01-01):** imprime la sección en el informe y la guarda en la tabla `descripciones`. Panel publicado. Falta validarla en un envío real.
+35. **Consulta anterior: falta la fuente de datos (2027-01-01).** El panel ya sabe precargarla (`precargarConsultaAnterior`, `app.js` Sección 11), pero nadie la llama: falta un webhook de n8n que devuelva la última atención del paciente con la forma del payload.
+    *   **Definir antes:** cómo se identifica al paciente (ID MyVete, nombre y tutor) y cómo se protege ese acceso, porque devolvería datos clínicos y los webhooks actuales no piden autenticación.
+36. **Valores por defecto por especie (2027-01-01):** falta la lista de Marcelo. Van en `DEFECTOS_EXAMEN_ESPECIE` (`app.js` Sección 9), hoy vacía.
